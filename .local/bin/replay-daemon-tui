@@ -1,110 +1,158 @@
 #!/bin/sh
-# Hyper-lean Replay Daemon TUI Dashboard - Fixed Signaling
+# Combined GPU Recorder + Replay Buffer TUI Dashboard
 
-# Configurations (Matches your verified working layout)
+# --- Configuration ---
 MONITOR="DP-2"
-OUTPUT_DIR="$HOME/Videos/Replays"
+BASE_DIR="$HOME/Videos/GSR"
+RECORD_DIR="$BASE_DIR/recordings"
+REPLAY_DIR="$BASE_DIR/replays"
 BUFFER_TIME="90"
 CONTAINER="mp4"
 VIDEO_CODEC="hevc"
 AUDIO_CODEC="opus"
 FPS="60"
-EXCLUDE_APP="firefox"
+EXCLUDE_APPS="firefox"   # Space‑separated list of apps to exclude
+QUALITY="high"                 # medium, high, very_high, ultra (or kbps for CBR)
+BITRATE_MODE="vbr"             # vbr for smaller files; cbr for predictable replay buffer
 
-# Ensure output directory exists
-mkdir -p "$OUTPUT_DIR"
+# IPC socket for gsr-cli control
+SOCKET="${XDG_RUNTIME_DIR:-/tmp}/gsr.sock"
 
-# Clean up and restore terminal state on exit
+# --- Setup ---
+mkdir -p "$RECORD_DIR" "$REPLAY_DIR"
+
 cleanup() {
-    status=$1
-    trap - INT TERM EXIT               # Avoid recursive traps
-    [ -n "$GSR_PID" ] && kill "$GSR_PID" 2>/dev/null
-    stty sane                          # Restore normal terminal settings
-    tput cnorm 2>/dev/null || true     # Restore cursor visibility
+    trap - INT TERM EXIT
+    # Stop the recorder gracefully
+    if [ -n "$GSR_PID" ] && kill -0 "$GSR_PID" 2>/dev/null; then
+        gsr-cli -ipc "$SOCKET" stop >/dev/null 2>&1 || kill -SIGINT "$GSR_PID" 2>/dev/null
+    fi
+    stty sane
+    tput cnorm 2>/dev/null || true
     clear
-    [ "$status" -eq 0 ] && echo "[+] Replay daemon stopped cleanly."
-    exit "$status"
+    echo "[+] Combined daemon stopped cleanly."
+    exit 0
 }
-trap 'cleanup $?' EXIT
-trap 'cleanup 130' INT
-trap 'cleanup 143' TERM
+trap cleanup INT TERM EXIT
 
-# Hide terminal cursor and clear screen
 tput civis 2>/dev/null || true
 clear
+stty -icanon -echo min 0 time 0
 
-# Start your verified replay command in the background
+# --- Build exclusion arguments (repeat -a for each app) ---
+set --
+for app in $EXCLUDE_APPS; do
+    set -- "$@" -a "app-inverse:$app"
+done
+
+# --- Start gpu-screen-recorder in replay+record mode ---
+# -r BUFFER_TIME : enable replay buffer
+# -ro RECORD_DIR : enable recording during replay and set its output folder
+# -o REPLAY_DIR  : folder where replay saves are written
+# -ipc SOCKET    : enable gsr-cli control
 gpu-screen-recorder \
     -w "$MONITOR" \
     -c "$CONTAINER" \
     -f "$FPS" \
     -k "$VIDEO_CODEC" \
     -ac "$AUDIO_CODEC" \
-    -a "app-inverse:$EXCLUDE_APP" \
+    -q "$QUALITY" \
+    -bm "$BITRATE_MODE" \
     -r "$BUFFER_TIME" \
+    -ro "$RECORD_DIR" \
     -replay-storage ram \
-    -o "$OUTPUT_DIR" \
+    -o "$REPLAY_DIR" \
+    -ipc "$SOCKET" \
+    "$@" \
     -v no >/dev/null 2>&1 &
 GSR_PID=$!
 
-# Ensure the process actually initialized
-sleep 0.5
+# Wait for socket to appear
+for _ in $(seq 1 20); do
+    [ -S "$SOCKET" ] && break
+    sleep 0.1
+done
+
 if ! kill -0 "$GSR_PID" 2>/dev/null; then
     tput cnorm 2>/dev/null || true
     echo "[-] Error: gpu-screen-recorder failed to start."
     exit 1
 fi
 
-# Set terminal to raw input mode so we can capture single keypresses immediately
-stty -icanon -echo min 0 time 0
+# --- State variables ---
+RECORDING=false
+LAST_ACTION="None"
+START_TIME=$(date +%s)
 
-start_time=$(date +%s)
-last_save_status="None"
-
-# Main Interface Loop
+# --- Main loop ---
 while kill -0 "$GSR_PID" 2>/dev/null; do
-    # 1. Calculate Uptime Clock
-    current_time=$(date +%s)
-    elapsed=$((current_time - start_time))
-    hours=$((elapsed / 3600))
-    mins=$(((elapsed % 3600) / 60))
-    secs=$((elapsed % 60))
-
-    # 2. Render Interface to Terminal
-    printf "\033[H" # Move cursor to top-left corner
-    echo "=================================================="
-    echo "          🎥  GPU REPLAY BUFFER DAEMON            "
-    echo "=================================================="
-    echo " Status:      [ ACTIVE BUFFERING ]"
-    echo " Target:      Monitor $MONITOR (Helium Ignored)"
-    echo " Directory:   $OUTPUT_DIR"
-    echo " Daemon PID:  $GSR_PID"
-    printf " Running:     %02d:%02d:%02d\n" $hours $mins $secs
-    echo "--------------------------------------------------"
-    echo " Last Action: $last_save_status"
-    echo "--------------------------------------------------"
-    echo " Shortcuts:   [Spacebar]  Save Last 90 Seconds   "
-    echo "              [q]         Stop Daemon & Quit      "
-    echo "=================================================="
-
-    # 3. Handle Key Interactions
-    key=$(dd bs=1 count=1 2>/dev/null)
-    if [ "$key" = " " ]; then
-        # Save the last 60s of replay by signalling ONLY the recorder launched
-        # by this script (gpu-screen-recorder uses SIGRTMIN+3 in replay mode).
-        # Guard against an unset PID or a recorder that already exited.
-        if [ -n "$GSR_PID" ] && kill -0 "$GSR_PID" 2>/dev/null \
-            && kill -s SIGRTMIN+3 "$GSR_PID" 2>/dev/null; then
-            last_save_status="$(date +%H:%M:%S) - Replay Saved! ✅"
-        else
-            last_save_status="$(date +%H:%M:%S) - Save Failed ❌"
-        fi
-    elif [ "$key" = "q" ]; then
-        exit 0
+    # Update status text
+    if [ "$RECORDING" = true ]; then
+        STATUS_TEXT="[ RECORDING ]"
+    else
+        STATUS_TEXT="[ BUFFERING ]"
     fi
 
+    # Uptime clock
+    NOW=$(date +%s)
+    ELAPSED=$((NOW - START_TIME))
+    H=$((ELAPSED / 3600))
+    M=$(((ELAPSED % 3600) / 60))
+    S=$((ELAPSED % 60))
+
+    # Render TUI
+    printf "\033[H"
+    echo "=================================================="
+    echo "      🎥  GPU RECORDER + REPLAY BUFFER            "
+    echo "=================================================="
+    echo " Status:      $STATUS_TEXT"
+    echo " Monitor:     $MONITOR (excluded: $EXCLUDE_APPS)"
+    echo " Replay dir:  $REPLAY_DIR"
+    echo " Record dir:  $RECORD_DIR"
+    echo " Buffer:      ${BUFFER_TIME}s (RAM)"
+    echo " Quality:     $QUALITY ($BITRATE_MODE)"
+    echo "--------------------------------------------------"
+    printf " Uptime:      %02d:%02d:%02d\n" "$H" "$M" "$S"
+    echo " Last action: $LAST_ACTION"
+    echo "--------------------------------------------------"
+    echo " Shortcuts:"
+    echo "   [Space]  Toggle recording (start/stop)"
+    echo "   [s]      Save last ${BUFFER_TIME}s replay"
+    echo "   [q]      Quit daemon"
+    echo "=================================================="
+
+    # Non-blocking key read
+    key=$(dd iflag=nonblock if=/dev/tty bs=1 count=1 2>/dev/null)
+    case "$key" in
+        " ")
+            # Toggle recording via gsr-cli
+            if gsr-cli -ipc "$SOCKET" toggle-replay-recording >/dev/null 2>&1; then
+                if [ "$RECORDING" = true ]; then
+                    RECORDING=false
+                    LAST_ACTION="$(date +%H:%M:%S) - Recording stopped"
+                else
+                    RECORDING=true
+                    LAST_ACTION="$(date +%H:%M:%S) - Recording started"
+                fi
+            else
+                LAST_ACTION="$(date +%H:%M:%S) - Toggle failed ❌"
+            fi
+            ;;
+        "s")
+            # Save replay
+            if gsr-cli -ipc "$SOCKET" save-replay >/dev/null 2>&1; then
+                LAST_ACTION="$(date +%H:%M:%S) - Replay saved ✅"
+            else
+                LAST_ACTION="$(date +%H:%M:%S) - Save failed ❌"
+            fi
+            ;;
+        "q")
+            # Quit gracefully
+            break
+            ;;
+    esac
     sleep 0.2
 done
 
-# Recorder exited on its own rather than via an explicit quit
+# If recorder exited unexpectedly
 exit 1

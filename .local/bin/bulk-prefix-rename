@@ -1,0 +1,247 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage:
+  bulk-prefix-rename PREFIX [START] [DIRECTORY]
+  bulk-prefix-rename --reorder PREFIX [DIRECTORY]
+
+Examples:
+  bulk-prefix-rename blue
+  bulk-prefix-rename blue 25
+  bulk-prefix-rename blue 25 ~/Videos
+  bulk-prefix-rename blue ~/Videos
+  bulk-prefix-rename --reorder blue
+  bulk-prefix-rename --reorder blue ~/Videos
+
+Normal mode:
+  Renames all regular files using:
+  PREFIX_001_original-name.ext
+
+  START defaults to 1.
+
+Reorder mode:
+  Finds files matching PREFIX_NUMBER_TITLE.
+  Preserves their titles and extensions.
+  Renumbers them from 001, oldest modification date first.
+
+Files with identical modification times are sorted alphabetically.
+EOF
+}
+
+die() {
+    printf 'Error: %s\n' "$*" >&2
+    exit 1
+}
+
+mode=rename
+case "${1:-}" in
+    -h|--help)
+        usage
+        exit 0
+        ;;
+    --reorder)
+        mode=reorder
+        shift
+        ;;
+esac
+
+if [[ $mode == reorder ]]; then
+    (( $# >= 1 && $# <= 2 )) || {
+        usage >&2
+        exit 2
+    }
+    prefix=$1
+    dir=${2:-.}
+    start=1
+else
+    (( $# >= 1 && $# <= 3 )) || {
+        usage >&2
+        exit 2
+    }
+
+    prefix=$1
+    start=1
+    dir=.
+
+    if (( $# >= 2 )); then
+        if [[ -d $2 ]]; then
+            dir=$2
+        else
+            [[ $2 =~ ^[0-9]+$ ]] || die "START must be a positive integer."
+            start=$((10#$2))
+            (( $# == 3 )) && dir=$3
+        fi
+    fi
+fi
+
+[[ -n $prefix && $prefix != */* ]] ||
+    die "PREFIX must be non-empty and must not contain '/'."
+
+[[ -d $dir ]] || die "Not a directory: $dir"
+
+start=$((10#$start))
+(( start > 0 && start <= 2147483647 )) ||
+    die "START must be between 1 and 2147483647."
+
+dir=$(cd -- "$dir" && pwd -P)
+
+# Collect files and sort by modification time, oldest first.
+mapfile -d '' -t entries < <(
+    find "$dir" -maxdepth 1 -type f -printf '%T@\t%f\0' |
+        LC_ALL=C sort -z -n
+)
+
+files=()
+names=()
+targets=()
+temps=()
+
+declare -A source_set=()
+declare -A target_set=()
+
+for entry in "${entries[@]}"; do
+    original=${entry#*$'\t'}
+
+    if [[ $mode == reorder ]]; then
+        # Only match PREFIX_NUMBER_TITLE.
+        [[ $original == "$prefix"_* ]] || continue
+
+        remainder=${original#"$prefix"_}
+
+        [[ $remainder =~ ^([0-9]+)_(.*)$ ]] || continue
+
+        # Preserve everything after the old number.
+        title=${remainder#*_}
+        new_name=$title
+    else
+        # Separate the filename from its final extension.
+        if [[ $original == *.* && $original != .* ]] ||
+           [[ $original == .*.* ]]; then
+            stem=${original%.*}
+            extension=.${original##*.}
+        else
+            stem=$original
+            extension=
+        fi
+
+        new_name=$stem$extension
+    fi
+
+    files+=("$dir/$original")
+    names+=("$new_name")
+    source_set["$dir/$original"]=1
+done
+
+count=${#files[@]}
+
+(( count > 0 )) || {
+    if [[ $mode == reorder ]]; then
+        printf 'No numbered files found with prefix "%s" in %s\n' "$prefix" "$dir"
+    else
+        printf 'No files found in %s\n' "$dir"
+    fi
+    exit 0
+}
+
+# Construct destination names.
+for i in "${!files[@]}"; do
+    printf -v number '%03d' "$((start + i))"
+
+    if [[ $mode == reorder ]]; then
+        new_name="${prefix}_${number}_${names[$i]}"
+    else
+        new_name="${prefix}_${number}_${names[$i]}"
+    fi
+
+    target="$dir/$new_name"
+
+    # Detect duplicate destinations.
+    [[ ! ${target_set[$target]+exists} ]] ||
+        die "Multiple files would have the same destination: $new_name"
+
+    target_set["$target"]=1
+
+    # Existing destinations are fine if they belong to this batch:
+    # they will be moved out of the way during staging.
+    if [[ ( -e $target || -L $target ) &&
+          ! ${source_set[$target]+exists} ]]; then
+        die "Destination already exists: $new_name"
+    fi
+
+    targets+=("$target")
+done
+
+# Generate unique temporary names for two-phase renaming.
+for i in "${!files[@]}"; do
+    attempt=0
+
+    while :; do
+        temp="$dir/.bulk-prefix-rename-${BASHPID}-${i}-${attempt}.tmp"
+
+        if [[ ! -e $temp && ! -L $temp ]] &&
+           [[ ! ${target_set[$temp]+exists} ]]; then
+            break
+        fi
+
+        ((attempt += 1))
+    done
+
+    temps+=("$temp")
+done
+
+# Move everything to temporary names first.
+# This prevents collisions when filenames overlap with destinations.
+staged=0
+
+for i in "${!files[@]}"; do
+    mv -nT -- "${files[$i]}" "${temps[$i]}"
+
+    if [[ -e ${files[$i]} || -L ${files[$i]} ]]; then
+        printf 'Error: staging failed for %q\n' "${files[$i]}" >&2
+
+        for ((j = staged - 1; j >= 0; j--)); do
+            mv -T -- "${temps[$j]}" "${files[$j]}" ||
+                printf 'Rollback failed: %q\n' "${files[$j]}" >&2
+        done
+
+        exit 1
+    fi
+
+    ((staged += 1))
+done
+
+# Move temporary names to their final destinations.
+committed=0
+
+for i in "${!files[@]}"; do
+    mv -nT -- "${temps[$i]}" "${targets[$i]}"
+
+    if [[ -e ${temps[$i]} || -L ${temps[$i]} ]]; then
+        printf 'Error: final rename failed for %q\n' "${names[$i]}" >&2
+
+        # Return already committed files to their temporary names.
+        for ((j = committed - 1; j >= 0; j--)); do
+            mv -T -- "${targets[$j]}" "${temps[$j]}" ||
+                printf 'Rollback failed: %q\n' "${targets[$j]}" >&2
+        done
+
+        # Restore all original filenames.
+        for ((j = count - 1; j >= 0; j--)); do
+            if [[ -e ${temps[$j]} || -L ${temps[$j]} ]]; then
+                mv -T -- "${temps[$j]}" "${files[$j]}" ||
+                    printf 'Rollback failed: %q\n' "${files[$j]}" >&2
+            fi
+        done
+
+        exit 1
+    fi
+
+    printf '%q -> %q\n' "${files[$i]##*/}" "${targets[$i]##*/}"
+    ((committed += 1))
+done
+
+printf '\nSuccessfully %s %d file(s).\n' \
+    "$([[ $mode == reorder ]] && printf 'reordered' || printf 'renamed')" \
+    "$count"

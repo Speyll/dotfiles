@@ -1,0 +1,416 @@
+#!/usr/bin/env bash
+
+set -u
+
+usage() {
+    cat <<'HELP'
+Usage:
+  check-app <application>
+  check-app <application> --deep
+  check-app --help
+
+Examples:
+  check-app firefox
+  check-app discord
+  check-app "visual studio code"
+  check-app obs --deep
+
+Options:
+  --deep    Search your home directory (skipping cache and Trash) for AppImages.
+  -h        Show this help message.
+
+What it checks:
+  Pacman    Normal system packages and foreign packages (AUR/local builds).
+  Flatpak   Applications installed through Flatpak.
+  Snap      Applications installed through Snap.
+  AppImage  Portable application files.
+  PATH      Commands that can be launched from a terminal.
+  Launchers Applications shown in your desktop app menu.
+
+Note: --deep only expands the AppImage search. It does not scan every file
+      on your system or change anything.
+HELP
+}
+
+query=""
+deep=0
+
+for arg in "$@"; do
+    case "$arg" in
+        --deep)
+            deep=1
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        -*)
+            printf 'Error: Unknown option: %s\n' "$arg" >&2
+            usage >&2
+            exit 2
+            ;;
+        *)
+            if [[ -z "$query" ]]; then
+                query="$arg"
+            else
+                query+=" $arg"
+            fi
+            ;;
+    esac
+done
+
+if [[ -z "$query" ]]; then
+    usage >&2
+    exit 2
+fi
+
+# Make searches forgiving: "visual studio code" also matches
+# "visual-studio-code", "visual_studio_code", and similar names.
+query_key="${query,,}"
+query_key="${query_key//[[:space:]_.-]/}"
+
+if [[ -z "$query_key" ]]; then
+    printf 'Error: Please enter an application name, not only separators.\n' >&2
+    exit 2
+fi
+
+matches() {
+    local candidate="${1,,}"
+    candidate="${candidate//[[:space:]_.-]/}"
+    [[ "$candidate" == *"$query_key"* ]]
+}
+
+pacman_repository() {
+    local package="$1"
+
+    local repository
+    pacman -Qn "$package" >/dev/null 2>&1 || return 1
+
+    repository=$(pacman -Si "$package" 2>/dev/null |
+        awk -F: '$1 ~ /^[[:space:]]*Repository[[:space:]]*$/ {
+            sub(/^[[:space:]]*/, "", $2)
+            print $2
+            exit
+        }')
+    printf '%s\n' "${repository:-configured}"
+}
+
+# Terminal colors are disabled when output is redirected or NO_COLOR is set.
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+    BLUE=$'\033[1;36m'
+    GREEN=$'\033[1;32m'
+    YELLOW=$'\033[1;33m'
+    DIM=$'\033[2m'
+    RESET=$'\033[0m'
+else
+    BLUE="" GREEN="" YELLOW="" DIM="" RESET=""
+fi
+
+heading() {
+    printf '\n%s%s%s\n' "$BLUE" "$1" "$RESET"
+}
+
+field() {
+    printf '    %-13s %s\n' "$1" "$2"
+}
+
+entry() {
+    printf '\n  %s%s%s\n' "$GREEN" "$1" "$RESET"
+}
+
+installation_count=0
+command_count=0
+launcher_count=0
+declare -A seen_pacman=()
+
+# 1. Pacman packages (official/configured repositories and foreign packages).
+if command -v pacman >/dev/null 2>&1; then
+    mapfile -t packages < <(pacman -Qq 2>/dev/null | sort)
+    pacman_matches=()
+
+    for package in "${packages[@]}"; do
+        matches "$package" && pacman_matches+=("$package")
+    done
+
+    if ((${#pacman_matches[@]})); then
+        heading "Pacman packages"
+
+        for package in "${pacman_matches[@]}"; do
+            info=$(pacman -Q "$package" 2>/dev/null) || continue
+            seen_pacman["$package"]=1
+            version="${info#* }"
+
+            installation_count=$((installation_count + 1))
+
+            if repository=$(pacman_repository "$package"); then
+                entry "Repository package (Pacman)"
+                field "Package:" "$package"
+                field "Version:" "$version"
+                field "Source:" "$repository repository"
+                field "Meaning:" "Installed and managed by Pacman from a configured repository."
+            else
+                entry "Foreign package (Pacman)"
+                field "Package:" "$package"
+                field "Version:" "$version"
+                field "Source:" "Not found in configured repositories"
+                field "Meaning:" "Pacman knows it is installed, but it is outside configured repositories."
+                field "Note:" "Pacman cannot tell which of those methods was used."
+            fi
+        done
+    fi
+fi
+
+# 2. Flatpak applications.
+if command -v flatpak >/dev/null 2>&1; then
+    flatpak_output=$(flatpak list --app --columns=application,name 2>/dev/null || true)
+    flatpak_matches=()
+
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        [[ "${line,,}" == application* || "${line,,}" == name* ]] && continue
+
+        # Flatpak normally separates columns with tabs. Fall back to splitting
+        # at the first whitespace in case its output is formatted differently.
+        IFS=$'\t' read -r app_id app_name <<< "$line"
+        if [[ -z "${app_name:-}" ]]; then
+            app_id="${line%%[[:space:]]*}"
+            app_name="${line#"$app_id"}"
+            app_name="${app_name#"${app_name%%[![:space:]]*}"}"
+        fi
+
+        if matches "$app_id" || matches "${app_name:-}"; then
+            flatpak_matches+=("$app_id"$'\t'"${app_name:-}")
+        fi
+    done <<< "$flatpak_output"
+
+    if ((${#flatpak_matches[@]})); then
+        heading "Flatpak applications"
+
+        for item in "${flatpak_matches[@]}"; do
+            IFS=$'\t' read -r app_id app_name <<< "$item"
+            installation_count=$((installation_count + 1))
+            entry "Flatpak application"
+            [[ -n "$app_name" ]] && field "App name:" "$app_name"
+            field "App ID:" "$app_id"
+            field "Meaning:" "Installed and managed through Flatpak."
+        done
+    fi
+fi
+
+# 3. Snap packages.
+if command -v snap >/dev/null 2>&1; then
+    mapfile -t snap_lines < <(snap list 2>/dev/null | awk 'NR > 1 && NF')
+    snap_matches=()
+
+    for line in "${snap_lines[@]}"; do
+        read -r snap_name snap_version snap_revision _ <<< "$line"
+        if matches "$snap_name"; then
+            snap_matches+=("$snap_name"$'\t'"$snap_version"$'\t'"$snap_revision")
+        fi
+    done
+
+    if ((${#snap_matches[@]})); then
+        heading "Snap applications"
+
+        for item in "${snap_matches[@]}"; do
+            IFS=$'\t' read -r snap_name snap_version snap_revision <<< "$item"
+            installation_count=$((installation_count + 1))
+            entry "Snap package"
+            field "Package:" "$snap_name"
+            field "Version:" "$snap_version"
+            field "Revision:" "$snap_revision"
+            field "Meaning:" "Installed and managed through Snap."
+        done
+    fi
+fi
+
+# 4. AppImages. The normal search checks common locations; --deep searches HOME.
+search_dirs=()
+add_dir() {
+    [[ -d "$1" ]] && search_dirs+=("$1")
+}
+
+add_dir "$HOME/Applications"
+add_dir "$HOME/.var/appimages"
+add_dir "$HOME/AppImages"
+add_dir "$HOME/Downloads"
+add_dir "$HOME/Desktop"
+add_dir "$HOME/.local/bin"
+add_dir "$HOME/.local/share/applications"
+add_dir "/opt"
+add_dir "/usr/local/bin"
+
+images=()
+if ((deep)); then
+    mapfile -t images < <(
+        {
+            find "$HOME" \
+                -type d \( -path "$HOME/.cache" -o -path "$HOME/.local/share/Trash" \) -prune -o \
+                \( -type f -o -type l \) -iname '*.appimage' -print 2>/dev/null
+            find /opt /usr/local/bin \
+                \( -type f -o -type l \) -iname '*.appimage' -print 2>/dev/null || true
+        } | sort -u
+    )
+else
+    if ((${#search_dirs[@]})); then
+        mapfile -t images < <(
+            find "${search_dirs[@]}" -maxdepth 5 \
+                \( -type f -o -type l \) -iname '*.appimage' -print 2>/dev/null |
+                sort -u
+        )
+    fi
+fi
+
+image_matches=()
+for image in "${images[@]}"; do
+    matches "$image" && image_matches+=("$image")
+done
+
+if ((${#image_matches[@]})); then
+    heading "AppImages"
+
+    for image in "${image_matches[@]}"; do
+        installation_count=$((installation_count + 1))
+        entry "AppImage (portable application file)"
+        field "File:" "${image##*/}"
+        field "Location:" "$image"
+        if [[ -x "$image" ]]; then
+            field "Can run:" "Yes; executable permission is set."
+        else
+            field "Can run:" "Not directly; the executable permission is missing."
+        fi
+        field "Meaning:" "A standalone app file; Pacman does not manage it."
+    done
+fi
+
+# 5. Exact terminal command lookup. This is a clue, not a separate install type.
+bin="$(type -P "$query" 2>/dev/null || true)"
+if [[ -n "$bin" ]]; then
+    command_count=$((command_count + 1))
+    heading "Terminal command"
+    entry "Command available in PATH"
+    field "Command:" "$query"
+    field "Executable:" "$bin"
+
+    if command -v pacman >/dev/null 2>&1; then
+        owner_line=$(pacman -Qo "$bin" 2>/dev/null || true)
+        owner_pkg=$(awk '{print $(NF-1)}' <<< "$owner_line")
+        if [[ -n "$owner_pkg" ]]; then
+            if [[ -z "${seen_pacman[$owner_pkg]+x}" ]]; then
+                seen_pacman["$owner_pkg"]=1
+                installation_count=$((installation_count + 1))
+            fi
+            owner_repo=$(pacman_repository "$owner_pkg" || true)
+            if [[ -n "$owner_repo" ]]; then
+                field "Pacman owner:" "$owner_pkg (repository: $owner_repo)"
+            else
+                field "Pacman owner:" "$owner_pkg (foreign package)"
+            fi
+        else
+            field "Pacman owner:" "None; another installation method may be involved."
+        fi
+    fi
+
+    field "Meaning:" "You can run this command from a terminal. This alone does not identify its install method."
+fi
+
+# 6. Desktop menu shortcuts. These help match friendly app names to package IDs.
+# A launcher is only a shortcut, so it is deliberately not counted as an install.
+desktop_dirs=()
+add_desktop_dir() {
+    [[ -d "$1" ]] && desktop_dirs+=("$1")
+}
+
+add_desktop_dir "$HOME/.local/share/applications"
+add_desktop_dir "$HOME/.local/share/flatpak/exports/share/applications"
+add_desktop_dir "/usr/share/applications"
+add_desktop_dir "/usr/local/share/applications"
+add_desktop_dir "/var/lib/flatpak/exports/share/applications"
+add_desktop_dir "/var/lib/snapd/desktop/applications"
+
+if ((${#desktop_dirs[@]})); then
+    mapfile -t desktop_files < <(
+        find "${desktop_dirs[@]}" -maxdepth 2 -type f -name '*.desktop' -print 2>/dev/null |
+            sort -u
+    )
+
+    launcher_matches=()
+    for desktop_file in "${desktop_files[@]}"; do
+        [[ -r "$desktop_file" ]] || continue
+        grep -qE '^(Hidden|NoDisplay)=true$' "$desktop_file" && continue
+
+        desktop_name=$(sed -n 's/^Name=//p' "$desktop_file" | head -n 1)
+        [[ -n "$desktop_name" ]] || continue
+
+        if matches "$desktop_name"; then
+            desktop_exec=$(sed -n 's/^Exec=//p' "$desktop_file" | head -n 1)
+            launcher_matches+=("$desktop_file"$'\t'"$desktop_name"$'\t'"$desktop_exec")
+        fi
+    done
+
+    if ((${#launcher_matches[@]})); then
+        heading "Desktop app-menu shortcuts"
+        for item in "${launcher_matches[@]}"; do
+            IFS=$'\t' read -r desktop_file desktop_name desktop_exec <<< "$item"
+            launcher_count=$((launcher_count + 1))
+            entry "Menu shortcut (not a separate installation)"
+            field "App name:" "$desktop_name"
+            [[ -n "$desktop_exec" ]] && field "Launch entry:" "$desktop_exec"
+            field "Shortcut file:" "$desktop_file"
+
+            if command -v pacman >/dev/null 2>&1; then
+                owner_line=$(pacman -Qo "$desktop_file" 2>/dev/null || true)
+                owner_pkg=$(awk '{print $(NF-1)}' <<< "$owner_line")
+                if [[ -n "$owner_pkg" ]]; then
+                    if [[ -z "${seen_pacman[$owner_pkg]+x}" ]]; then
+                        seen_pacman["$owner_pkg"]=1
+                        installation_count=$((installation_count + 1))
+                    fi
+                    owner_repo=$(pacman_repository "$owner_pkg" || true)
+                    if [[ -n "$owner_repo" ]]; then
+                        field "Managed by:" "Pacman repository package: $owner_pkg ($owner_repo)"
+                    else
+                        field "Managed by:" "Foreign Pacman package: $owner_pkg (AUR/local origin unknown)"
+                    fi
+                elif [[ "$desktop_file" == *"/flatpak/exports/"* ]]; then
+                    field "Managed by:" "Flatpak export (likely a Flatpak app)"
+                elif [[ "$desktop_file" == *"/snapd/desktop/"* ]]; then
+                    field "Managed by:" "Snap desktop integration"
+                else
+                    field "Managed by:" "Unknown; this shortcut does not identify the installer."
+                fi
+            else
+                field "Managed by:" "Unknown; this shortcut does not identify the installer."
+            fi
+        done
+    fi
+fi
+
+# 7. Plain-language summary.
+heading "Summary"
+if ((installation_count)); then
+    if ((installation_count == 1)); then
+        printf '  Found 1 matching installation entry.\n'
+    else
+        printf '  Found %d matching installation entries.\n' "$installation_count"
+        printf '  These may be separate formats, components, or add-ons—not necessarily duplicate apps.\n'
+    fi
+else
+    printf '%s  No confirmed installation record was identified in the checked sources.%s\n' \
+        "$YELLOW" "$RESET"
+    if ((launcher_count)); then
+        printf '  A menu shortcut was found, but a shortcut alone does not prove the app is still installed.\n'
+    fi
+fi
+
+if ((command_count || launcher_count)); then
+    printf '  Extra clues: %d terminal command(s), %d menu shortcut(s).\n' \
+        "$command_count" "$launcher_count"
+fi
+
+printf '\n%sA menu shortcut or terminal command is supporting evidence, not an installation type.%s\n' \
+    "$DIM" "$RESET"
+printf '%sSearch scope: Pacman, Flatpak, Snap, common AppImage locations, PATH, and app-menu shortcuts.%s\n' \
+    "$DIM" "$RESET"
+printf '%sOther methods (such as Nix, containers, source builds, or custom scripts) may need separate checks.%s\n\n' \
+    "$DIM" "$RESET"
