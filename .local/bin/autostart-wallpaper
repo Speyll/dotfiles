@@ -4,207 +4,541 @@ CONFIG="$HOME/.config/autostart.env"
 [ -f "$CONFIG" ] && . "$CONFIG"
 
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/autostart-wallpaper"
-mkdir -p "$CACHE_DIR"
+RUN_DIR="$CACHE_DIR/run"
+PID_FILE="$CACHE_DIR/.pid"
+LOCK_FILE="$CACHE_DIR/.lock"
+
+mkdir -p "$CACHE_DIR" "$RUN_DIR"
 
 CACHE_LANDSCAPE="$CACHE_DIR/landscape"
 CACHE_PORTRAIT="$CACHE_DIR/portrait"
-CACHE_VID_LANDSCAPE="$CACHE_DIR/landscape_vid.mp4"
-CACHE_VID_PORTRAIT="$CACHE_DIR/portrait_vid.mp4"
 
-# --- Robust Native Orientation Fetch (Niri & Wlroots support) ---
+# Redirect wallpaper process output here (avoids >> "" errors when LOG is unset)
+LOG_TARGET="${LOG:-/dev/null}"
+
+# Keep pixel-art edges crisp while avoiding expensive interpolation/shaders.
+MPV_OPTIONS=${MPV_OPTIONS:---no-config --hwdec=auto --no-audio --loop-file=inf --osd-level=0 --interpolation=no --scale=oversample --scale-param1=0.5 --dscale=oversample --dscale-param1=0.5 --cscale=bilinear}
+
+# Preference when the matching-orientation video is unavailable:
+#   "still" (default) = matching video -> matching still -> opposite video -> opposite still
+#   "video"           = matching video -> opposite video -> matching still -> opposite still
+VIDEO_FALLBACK_PREFERENCE="${VIDEO_FALLBACK_PREFERENCE:-still}"
+
+# --- Logging ---
+log() {
+    [ -n "$LOG" ] || return 0
+    printf '[%s] %s\n' "$(date '+%F %T' 2>/dev/null || date)" "$*" >> "$LOG" 2>/dev/null
+}
+
+# --- Background task tracking ---
+# Records the PID of each backgrounded subshell so a rerun can kill its
+# work before starting new work (prevents duplicate downloads, races, etc).
+track_bg() {
+    [ -n "$1" ] && printf '%s\n' "$1" > "$RUN_DIR/$$-$1.pid" 2>/dev/null
+}
+
+# --- Timeout helper (defensive: niri/wlr-randr can hang on a stale socket) ---
+_t() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 2 "$@"
+    else
+        "$@"
+    fi
+}
+
+# --- Monitor orientation detection ---
 get_orient() {
     _out=""
 
-    # 1. Try Niri native output inspection
     if command -v niri >/dev/null 2>&1 && [ -n "$NIRI_SOCKET" ]; then
-        _out=$(niri msg outputs 2>/dev/null | awk '
+        _out=$(_t niri msg outputs 2>/dev/null | awk '
+            function dimensions(line, parts, pair) {
+                if (match(line, /[0-9]+x[0-9]+/)) {
+                    pair = substr(line, RSTART, RLENGTH)
+                    split(pair, parts, "x")
+                    dim_w = parts[1] + 0
+                    dim_h = parts[2] + 0
+                    return 1
+                }
+                return 0
+            }
+            function emit() {
+                if (name == "") return
+                if (logical_w > 0 && logical_h > 0) {
+                    is_portrait = (logical_w < logical_h)
+                } else if (mode_w > 0 && mode_h > 0) {
+                    is_portrait = (mode_w < mode_h)
+                    if (rotated) is_portrait = !is_portrait
+                } else {
+                    is_portrait = rotated
+                }
+                print name ":" (is_portrait ? "portrait" : "landscape")
+            }
             /^Output "/ {
-                line = $0;
-                sub(/.*\(/, "", line);
-                sub(/\).*/, "", line);
-                name = line;
+                emit()
+                name = $0
+                if (match(name, /\([^()]+\)[[:space:]]*$/)) {
+                    name = substr(name, RSTART + 1, RLENGTH - 2)
+                    sub(/[[:space:]]+$/, "", name)
+                } else {
+                    sub(/^Output "/, "", name)
+                    sub(/".*/, "", name)
+                }
+                logical_w = logical_h = mode_w = mode_h = 0
+                rotated = 0
             }
+            /Logical size:/ { if (dimensions($0)) { logical_w = dim_w; logical_h = dim_h } }
+            /Current mode:/ { if (dimensions($0)) { mode_w = dim_w; mode_h = dim_h } }
             /Transform:/ {
-                trans = $2;
-                orient = (trans ~ /90|270/) ? "portrait" : "landscape";
-                print name ":" orient;
+                transform = tolower($0)
+                rotated = (transform ~ /(90|270)/)
             }
+            END { emit() }
         ')
     fi
 
-    # 2. Fallback to wlr-randr if running a wlroots compositor
     if [ -z "$_out" ] && command -v wlr-randr >/dev/null 2>&1; then
-        _out=$(wlr-randr 2>/dev/null | awk '/^[A-Za-z0-9-]+/ {o=$1} /Transform:/ {print o ":" ($2 ~ /90|270/ ? "portrait" : "landscape")}')
+        _out=$(_t wlr-randr 2>/dev/null | awk '
+            function dimensions(line, parts, pair) {
+                if (match(line, /[0-9]+x[0-9]+/)) {
+                    pair = substr(line, RSTART, RLENGTH)
+                    split(pair, parts, "x")
+                    dim_w = parts[1] + 0
+                    dim_h = parts[2] + 0
+                    return 1
+                }
+                return 0
+            }
+            function emit() {
+                if (name == "") return
+                is_portrait = (mode_w > 0 && mode_h > 0) ? (mode_w < mode_h) : 0
+                if (rotated) is_portrait = !is_portrait
+                print name ":" (is_portrait ? "portrait" : "landscape")
+            }
+            /^[^[:space:]]/ {
+                emit()
+                name = $1
+                sub(/:$/, "", name)
+                mode_w = mode_h = 0
+                rotated = 0
+            }
+            /current/ { if (dimensions($0)) { mode_w = dim_w; mode_h = dim_h } }
+            /Transform:/ {
+                transform = tolower($0)
+                rotated = (transform ~ /(90|270)/)
+            }
+            END { emit() }
+        ')
     fi
 
-    # 3. Final catch-all fallback
-    if [ -z "$_out" ]; then
-        echo "*:landscape"
+    if [ -n "$_out" ]; then
+        printf '%s\n' "$_out"
     else
-        echo "$_out"
+        log "WARNING: could not detect output orientation; defaulting to landscape"
+        printf '%s\n' '*:landscape'
     fi
 }
 
+# --- Feed helpers ---
 fetch_url() {
-    curl --connect-timeout 3 --max-time 6 -fsSL "$1" 2>/dev/null | shuf -n1 | tr -d '\r\n'
+    [ -n "$1" ] || return 0
+    curl --connect-timeout 3 --max-time 10 -fsSL "$1" 2>/dev/null \
+        | awk 'NF { sub(/\r$/, ""); print }' \
+        | shuf -n 1 \
+        | tr -d '\r\n'
 }
 
-# --- Precision Cleanup (Per-monitor or Global) ---
+# Pick a random URL from a feed, preferring entries that look like videos.
+fetch_video_url() {
+    feed_url="$1"
+    [ -n "$feed_url" ] || return 0
+
+    raw=$(curl --connect-timeout 3 --max-time 10 -fsSL "$feed_url" 2>/dev/null \
+        | awk 'NF { sub(/\r$/, ""); print }')
+    [ -n "$raw" ] || return 0
+
+    filtered=$(printf '%s\n' "$raw" \
+        | grep -iE '\.(mp4|m4v|webm|ogv|mkv|avi|mov)([?#].*)?$' 2>/dev/null)
+    if [ -n "$filtered" ]; then
+        printf '%s\n' "$filtered" | shuf -n 1 | tr -d '\r\n'
+    else
+        printf '%s\n' "$raw" | shuf -n 1 | tr -d '\r\n'
+    fi
+}
+
+download_image_url() {
+    image_url="$1"
+    destination="$2"
+    temporary="$destination.part.$$"
+
+    [ -n "$image_url" ] || return 1
+
+    if curl --connect-timeout 5 --max-time 60 --retry 1 -fLsS "$image_url" -o "$temporary" 2>/dev/null \
+        && [ -s "$temporary" ] \
+        && mv -f "$temporary" "$destination"; then
+        return 0
+    fi
+
+    rm -f "$temporary"
+    return 1
+}
+
+download_video_url() {
+    video_url="$1"
+    side="$2"
+
+    [ -n "$video_url" ] || return 1
+
+    url_path=${video_url%%\?*}
+    url_path=${url_path%%\#*}
+    filename=${url_path##*/}
+    case "$filename" in
+        *.*) extension=${filename##*.} ;;
+        *) return 1 ;;
+    esac
+    extension=$(printf '%s' "$extension" | tr '[:upper:]' '[:lower:]')
+
+    case "$extension" in
+        mp4|m4v|webm|ogv|mkv|avi|mov) ;;
+        *) return 1 ;;
+    esac
+
+    destination="$CACHE_DIR/${side}_vid.$extension"
+    temporary="$destination.part.$$"
+
+    if curl --connect-timeout 5 --max-time 300 --retry 2 -fLsS "$video_url" -o "$temporary" 2>/dev/null \
+        && [ -s "$temporary" ] \
+        && mv -f "$temporary" "$destination"; then
+        for old_cache in "$CACHE_DIR/${side}_vid."*; do
+            [ -f "$old_cache" ] || continue
+            [ "$old_cache" = "$destination" ] || rm -f "$old_cache"
+        done
+        printf '%s\n' "$destination"
+        return 0
+    fi
+
+    rm -f "$temporary"
+    return 1
+}
+
+# Try up to N random URLs from a video feed until one downloads successfully.
+download_best_video() {
+    feed_url="$1"
+    side="$2"
+    attempts="${3:-2}"
+    i=0
+    while [ "$i" -lt "$attempts" ]; do
+        i=$((i+1))
+        url=$(fetch_video_url "$feed_url")
+        [ -n "$url" ] || return 1
+        result=$(download_video_url "$url" "$side" 2>/dev/null)
+        [ -n "$result" ] && { printf '%s\n' "$result"; return 0; }
+        log "Download failed (attempt $i/$attempts) for $side video: $url"
+    done
+    return 1
+}
+
+# --- Wallpaper process cleanup ---
+# Sends TERM, polls up to ~1s for the process to exit, then KILLs stragglers.
 clean_wallpaper() {
     target_mon="$1"
+
     if [ -n "$target_mon" ]; then
-        # Kill only swaybg or mpvpaper running on this specific monitor output
-        pkill -f "swaybg.*-o[[:space:]]*$target_mon" 2>/dev/null
-        pkill -f "mpvpaper.*[[:space:]]$target_mon([[:space:]]|$)" 2>/dev/null
+        pkill -TERM -f "swaybg.*-o[[:space:]]*$target_mon([[:space:]]|$)" 2>/dev/null
+        pkill -TERM -f "mpvpaper.*[[:space:]]$target_mon([[:space:]]|$)" 2>/dev/null
     else
-        # Global fallback for full system startup
-        killall -q swaybg mpvpaper
+        pkill -TERM -x swaybg 2>/dev/null
+        pkill -TERM -x mpvpaper 2>/dev/null
+    fi
+
+    i=0
+    while [ "$i" -lt 20 ]; do
+        if [ -n "$target_mon" ]; then
+            pgrep -f "swaybg.*-o[[:space:]]*$target_mon([[:space:]]|$)" >/dev/null 2>&1 \
+                || pgrep -f "mpvpaper.*[[:space:]]$target_mon([[:space:]]|$)" >/dev/null 2>&1 \
+                || return 0
+        else
+            pgrep -x swaybg >/dev/null 2>&1 || pgrep -x mpvpaper >/dev/null 2>&1 || return 0
+        fi
+        sleep 0.05
+        i=$((i+1))
+    done
+
+    if [ -n "$target_mon" ]; then
+        pkill -KILL -f "swaybg.*-o[[:space:]]*$target_mon([[:space:]]|$)" 2>/dev/null
+        pkill -KILL -f "mpvpaper.*[[:space:]]$target_mon([[:space:]]|$)" 2>/dev/null
+    else
+        pkill -KILL -x swaybg 2>/dev/null
+        pkill -KILL -x mpvpaper 2>/dev/null
     fi
 }
 
+# --- Wallpaper application ---
 apply_swaybg() {
     landscape_img="$1"
     portrait_img="$2"
     target_mon="$3"
 
-    get_orient | while IFS=: read -r out or; do
-        [ -z "$out" ] && continue
-        [ -n "$target_mon" ] && [ "$out" != "$target_mon" ] && continue
+    get_orient | while IFS=: read -r output orientation; do
+        [ -n "$output" ] || continue
+        [ -n "$target_mon" ] && [ "$output" != "$target_mon" ] && continue
 
-        img="$([ "$or" = "portrait" ] && echo "$portrait_img" || echo "$landscape_img")"
-        setsid swaybg -o "$out" -i "$img" -m fill >/dev/null 2>&1 &
+        case "$orientation" in
+            portrait) image="$portrait_img" ;;
+            *) image="$landscape_img" ;;
+        esac
+
+        [ -s "$image" ] || continue
+        setsid swaybg -o "$output" -i "$image" -m fill >> "$LOG_TARGET" 2>&1 &
     done
 }
 
-apply_mpvpaper() {
-    landscape_vid="$1"
-    portrait_vid="$2"
-    target_mon="$3"
+apply_mixed_wallpapers() {
+    landscape_video="$1"
+    portrait_video="$2"
+    landscape_image="$3"
+    portrait_image="$4"
+    target_mon="$5"
 
-    get_orient | while IFS=: read -r out or; do
-        [ -z "$out" ] && continue
-        [ -n "$target_mon" ] && [ "$out" != "$target_mon" ] && continue
+    get_orient | while IFS=: read -r output orientation; do
+        [ -n "$output" ] || continue
+        [ -n "$target_mon" ] && [ "$output" != "$target_mon" ] && continue
 
-        vid="$([ "$or" = "portrait" ] && echo "$portrait_vid" || echo "$landscape_vid")"
-        setsid mpvpaper -vsp -o "--no-config --no-audio --no-pause --loop" "$out" "$vid" >/dev/null 2>&1 &
+        if [ "$orientation" = "portrait" ]; then
+            match_vid="$portrait_video"
+            match_img="$portrait_image"
+            opp_vid="$landscape_video"
+            opp_img="$landscape_image"
+        else
+            match_vid="$landscape_video"
+            match_img="$landscape_image"
+            opp_vid="$portrait_video"
+            opp_img="$portrait_image"
+        fi
+
+        chosen_video=""
+        chosen_image=""
+
+        if [ "$VIDEO_FALLBACK_PREFERENCE" = "video" ]; then
+            # Video-first: matching video -> opposite video -> matching still -> opposite still
+            if [ -s "$match_vid" ]; then
+                chosen_video="$match_vid"
+            elif [ -s "$opp_vid" ]; then
+                chosen_video="$opp_vid"
+                log "$output ($orientation): no matching video; using opposite video"
+            elif [ -s "$match_img" ]; then
+                chosen_image="$match_img"
+            elif [ -s "$opp_img" ]; then
+                chosen_image="$opp_img"
+                log "$output ($orientation): no matching/opposite video; using opposite still"
+            fi
+        else
+            # Still-first (default): matching video -> matching still -> opposite video -> opposite still
+            if [ -s "$match_vid" ]; then
+                chosen_video="$match_vid"
+            elif [ -s "$match_img" ]; then
+                chosen_image="$match_img"
+            elif [ -s "$opp_vid" ]; then
+                chosen_video="$opp_vid"
+                log "$output ($orientation): no matching media; using opposite video"
+            elif [ -s "$opp_img" ]; then
+                chosen_image="$opp_img"
+                log "$output ($orientation): no matching/opposite video; using opposite still"
+            fi
+        fi
+
+        if [ -s "$chosen_video" ] && command -v mpvpaper >/dev/null 2>&1; then
+            log "$output ($orientation): applying animated wallpaper $chosen_video"
+            setsid mpvpaper -p -a MAX -o "$MPV_OPTIONS" "$output" "$chosen_video" >> "$LOG_TARGET" 2>&1 &
+        elif [ -s "$chosen_image" ] && command -v swaybg >/dev/null 2>&1; then
+            log "$output ($orientation): applying still wallpaper $chosen_image"
+            setsid swaybg -o "$output" -i "$chosen_image" -m fill >> "$LOG_TARGET" 2>&1 &
+        else
+            log "$output ($orientation): no usable wallpaper; leaving unchanged"
+        fi
     done
 }
 
-# --- MANUAL CLI OVERRIDE (e.g., autostart-wallpaper file.mp4 [monitor]) ---
+apply_auto_theme() {
+    theme_image="$1"
+    [ "$THEME_MODE" = "auto" ] || return 0
+    [ -s "$theme_image" ] || return 0
+    command -v flavours >/dev/null 2>&1 || return 0
+    (flavours generate dark "$theme_image" && flavours apply generated >/dev/null 2>&1) &
+    track_bg $!
+}
+
+# --- Kill background work from previous runs ---
+kill_tracked_runs() {
+    if [ -f "$PID_FILE" ]; then
+        prev=$(cat "$PID_FILE" 2>/dev/null)
+        [ -n "$prev" ] && [ "$prev" != "$$" ] && kill -TERM "$prev" 2>/dev/null
+    fi
+    for pf in "$RUN_DIR"/*.pid; do
+        [ -f "$pf" ] || continue
+        pid=$(cat "$pf" 2>/dev/null)
+        [ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null
+    done
+    sleep 0.15
+    if [ -f "$PID_FILE" ]; then
+        prev=$(cat "$PID_FILE" 2>/dev/null)
+        [ -n "$prev" ] && [ "$prev" != "$$" ] && kill -KILL "$prev" 2>/dev/null
+    fi
+    for pf in "$RUN_DIR"/*.pid; do
+        [ -f "$pf" ] || continue
+        pid=$(cat "$pf" 2>/dev/null)
+        [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null
+        rm -f "$pf"
+    done
+    printf '%s\n' "$$" > "$PID_FILE"
+}
+
+# --- Serialized cleanup phase ---
+# Held only while we kill old work + old wallpaper processes, then released.
+# This is what stops reruns from hanging on stale mpvpaper/swaybg/curl.
+find "$CACHE_DIR" -maxdepth 1 -name '*.part.*' -mmin +10 -delete 2>/dev/null
+
+exec 8>"$LOCK_FILE"
+if flock -w 5 8; then
+    kill_tracked_runs
+    if [ "$#" -gt 0 ]; then
+        clean_wallpaper "${2:-}"
+    else
+        clean_wallpaper
+    fi
+    flock -u 8
+else
+    log "WARNING: could not acquire cleanup lock; continuing without serialization"
+fi
+exec 8>&-
+
+# --- Manual CLI override: autostart-wallpaper FILE [MONITOR] ---
 if [ "$#" -gt 0 ]; then
     TARGET="$1"
     MONITOR="$2"
 
-    [ ! -f "$TARGET" ] && { echo "Error: File '$TARGET' not found." >&2; exit 1; }
+    [ -f "$TARGET" ] || {
+        printf "Error: File '%s' not found.\n" "$TARGET" >&2
+        exit 1
+    }
 
-    # Clean ONLY the targeted monitor (leaves other monitors completely untouched)
-    clean_wallpaper "$MONITOR"
+    target_lower=$(printf '%s' "$TARGET" | tr '[:upper:]' '[:lower:]')
 
-    case "$TARGET" in
-        *.mp4|*.mkv|*.webm|*.avi|*.mov)
-            cp "$TARGET" "$CACHE_VID_LANDSCAPE"
-            apply_mpvpaper "$CACHE_VID_LANDSCAPE" "$CACHE_VID_PORTRAIT" "$MONITOR"
+    case "$target_lower" in
+        *.mp4|*.m4v|*.webm|*.ogv|*.mkv|*.avi|*.mov)
+            extension=${target_lower##*.}
+            manual_video="$CACHE_DIR/manual_vid.$extension"
+            cp -f "$TARGET" "$manual_video" || exit 1
+            apply_mixed_wallpapers "$manual_video" "$manual_video" "" "" "$MONITOR"
             ;;
         *)
-            cp "$TARGET" "$CACHE_LANDSCAPE"
-            apply_swaybg "$CACHE_LANDSCAPE" "$CACHE_LANDSCAPE" "$MONITOR"
-            if [ "$THEME_MODE" = "auto" ]; then
-                flavours generate dark "$CACHE_LANDSCAPE" && flavours apply generated 2>/dev/null &
-            fi
+            extension=${target_lower##*.}
+            manual_image="$CACHE_DIR/manual_img.$extension"
+            cp -f "$TARGET" "$manual_image" || exit 1
+            apply_swaybg "$manual_image" "$manual_image" "$MONITOR"
+            apply_auto_theme "$manual_image"
             ;;
     esac
     exit 0
 fi
 
-# --- Handle Fixed Theme Globally if Set ---
-if [ "$THEME_MODE" = "fixed" ]; then
+# --- Fixed theme if configured ---
+if [ "$THEME_MODE" = "fixed" ] && command -v flavours >/dev/null 2>&1; then
     flavours apply "$THEME_NAME" >/dev/null 2>&1 &
+    track_bg $!
 fi
 
-# --- Daemon / Startup Logic ---
-clean_wallpaper # Global cleanup on full session boot
-
+# --- Full session startup ---
 case "$MODE" in
     swaybg-random-online)
         apply_swaybg "$WALL_LANDSCAPE" "$WALL_PORTRAIT"
-        if [ "$THEME_MODE" = "auto" ]; then
-            flavours generate dark "$WALL_LANDSCAPE" && flavours apply generated 2>/dev/null &
-        fi
+        apply_auto_theme "$WALL_LANDSCAPE"
 
         (
             landscape_url=$(fetch_url "$ONLINE_WALL_LANDSCAPE")
             portrait_url=$(fetch_url "$ONLINE_WALL_PORTRAIT")
 
-            if [ -n "$landscape_url" ] && [ -n "$portrait_url" ]; then
-                curl --connect-timeout 3 --max-time 10 -fsSL "$landscape_url" -o "$CACHE_LANDSCAPE" 2>/dev/null &
-                p1=$!
-                curl --connect-timeout 3 --max-time 10 -fsSL "$portrait_url" -o "$CACHE_PORTRAIT" 2>/dev/null &
-                p2=$!
-                wait "$p1" "$p2" 2>/dev/null
+            landscape_ok=0
+            portrait_ok=0
+            [ -n "$landscape_url" ] && download_image_url "$landscape_url" "$CACHE_LANDSCAPE" && landscape_ok=1
+            [ -n "$portrait_url" ] && download_image_url "$portrait_url" "$CACHE_PORTRAIT" && portrait_ok=1
 
-                if [ -s "$CACHE_LANDSCAPE" ] && [ -s "$CACHE_PORTRAIT" ]; then
-                    clean_wallpaper
-                    apply_swaybg "$CACHE_LANDSCAPE" "$CACHE_PORTRAIT"
-
-                    if [ "$THEME_MODE" = "auto" ]; then
-                        flavours generate dark "$CACHE_LANDSCAPE" && flavours apply generated 2>/dev/null
-                    fi
-                fi
+            if [ "$landscape_ok" -eq 1 ] || [ "$portrait_ok" -eq 1 ]; then
+                [ "$landscape_ok" -eq 1 ] || CACHE_LANDSCAPE="$WALL_LANDSCAPE"
+                [ "$portrait_ok" -eq 1 ] || CACHE_PORTRAIT="$WALL_PORTRAIT"
+                clean_wallpaper
+                apply_swaybg "$CACHE_LANDSCAPE" "$CACHE_PORTRAIT"
+                apply_auto_theme "$CACHE_LANDSCAPE"
             fi
         ) >/dev/null 2>&1 &
+        track_bg $!
         ;;
 
     swaybg-random)
-        w=$(find "${XDG_PICTURES_DIR:-$HOME/Pictures}/walls/" -maxdepth 1 \( -name "*.jpg" -o -name "*.png" -o -name "*.webp" \) 2>/dev/null | shuf -n1)
-        vw=$(find "${XDG_PICTURES_DIR:-$HOME/Pictures}/walls/" -maxdepth 1 \( -name "vert-*.jpg" -o -name "vert-*.png" -o -name "vert-*.webp" \) 2>/dev/null | shuf -n1)
-        target_landscape="${w:-$WALL_LANDSCAPE}"
-        target_portrait="${vw:-$WALL_PORTRAIT}"
+        WALL_DIR="${XDG_PICTURES_DIR:-$HOME/Pictures}/walls"
+        landscape_file=$(find "$WALL_DIR" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.avif' \) ! -iname 'vert-*' 2>/dev/null | shuf -n 1)
+        portrait_file=$(find "$WALL_DIR" -maxdepth 1 -type f \( -iname 'vert-*.jpg' -o -iname 'vert-*.jpeg' -o -iname 'vert-*.png' -o -iname 'vert-*.webp' -o -iname 'vert-*.avif' \) 2>/dev/null | shuf -n 1)
 
-        [ -f "$target_landscape" ] && cp "$target_landscape" "$CACHE_LANDSCAPE"
-        [ -f "$target_portrait" ] && cp "$target_portrait" "$CACHE_PORTRAIT"
+        target_landscape=${landscape_file:-$WALL_LANDSCAPE}
+        target_portrait=${portrait_file:-$WALL_PORTRAIT}
+
+        [ -f "$target_landscape" ] && cp -f "$target_landscape" "$CACHE_LANDSCAPE"
+        [ -f "$target_portrait" ] && cp -f "$target_portrait" "$CACHE_PORTRAIT"
 
         apply_swaybg "$CACHE_LANDSCAPE" "$CACHE_PORTRAIT"
-        if [ "$THEME_MODE" = "auto" ]; then
-            flavours generate dark "$CACHE_LANDSCAPE" && flavours apply generated 2>/dev/null &
-        fi
+        apply_auto_theme "$CACHE_LANDSCAPE"
         ;;
 
     mpvpaper-online)
         (
-            landscape_vid_url=$(fetch_url "$ONLINE_VID_LANDSCAPE")
-            portrait_vid_url=$(fetch_url "$ONLINE_VID_PORTRAIT")
+            landscape_video=""
+            portrait_video=""
+            landscape_image=""
+            portrait_image=""
 
-            if [ -n "$landscape_vid_url" ]; then
-                if command -v yt-dlp >/dev/null 2>&1; then
-                    yt-dlp -o "$CACHE_VID_LANDSCAPE" --no-playlist "$landscape_vid_url" >/dev/null 2>&1
-                else
-                    curl --connect-timeout 5 --max-time 30 -fsSL "$landscape_vid_url" -o "$CACHE_VID_LANDSCAPE" 2>/dev/null
+            # Landscape: animated first, still-image feed as fallback.
+            landscape_video=$(download_best_video "$ONLINE_VID_LANDSCAPE" landscape 2 2>/dev/null)
+            if [ -z "$landscape_video" ]; then
+                log "Landscape animated feed empty/unavailable; trying landscape still feed"
+                image_url=$(fetch_url "$ONLINE_WALL_LANDSCAPE")
+                if [ -n "$image_url" ] && download_image_url "$image_url" "$CACHE_LANDSCAPE"; then
+                    landscape_image="$CACHE_LANDSCAPE"
+                elif [ -s "$WALL_LANDSCAPE" ]; then
+                    landscape_image="$WALL_LANDSCAPE"
                 fi
             fi
 
-            if [ -n "$portrait_vid_url" ]; then
-                if command -v yt-dlp >/dev/null 2>&1; then
-                    yt-dlp -o "$CACHE_VID_PORTRAIT" --no-playlist "$portrait_vid_url" >/dev/null 2>&1
+            # Portrait: animated first, still-image feed as fallback.
+            portrait_video=$(download_best_video "$ONLINE_VID_PORTRAIT" portrait 2 2>/dev/null)
+            if [ -z "$portrait_video" ]; then
+                log "Portrait animated feed empty/unavailable; trying portrait still feed"
+                image_url=$(fetch_url "$ONLINE_WALL_PORTRAIT")
+                if [ -n "$image_url" ] && download_image_url "$image_url" "$CACHE_PORTRAIT"; then
+                    portrait_image="$CACHE_PORTRAIT"
+                    log "Downloaded portrait still: $image_url"
+                elif [ -s "$WALL_PORTRAIT" ]; then
+                    portrait_image="$WALL_PORTRAIT"
+                    log "Using local portrait still fallback: $WALL_PORTRAIT"
                 else
-                    curl --connect-timeout 5 --max-time 30 -fsSL "$portrait_vid_url" -o "$CACHE_VID_PORTRAIT" 2>/dev/null
+                    log "No portrait still available"
                 fi
             fi
 
-            if [ -s "$CACHE_VID_LANDSCAPE" ]; then
+            if [ -n "$landscape_video" ] || [ -n "$portrait_video" ] \
+                || [ -n "$landscape_image" ] || [ -n "$portrait_image" ]; then
                 clean_wallpaper
-                apply_mpvpaper "$CACHE_VID_LANDSCAPE" "$CACHE_VID_PORTRAIT"
+                apply_mixed_wallpapers \
+                    "$landscape_video" "$portrait_video" \
+                    "$landscape_image" "$portrait_image"
             fi
         ) >/dev/null 2>&1 &
+        track_bg $!
 
-        if [ "$THEME_MODE" = "auto" ]; then
-            flavours generate dark "$WALL_LANDSCAPE" && flavours apply generated 2>/dev/null &
-        fi
+        apply_auto_theme "$WALL_LANDSCAPE"
         ;;
 
     *)
         apply_swaybg "$WALL_LANDSCAPE" "$WALL_PORTRAIT"
-        if [ "$THEME_MODE" = "auto" ]; then
-            flavours generate dark "$WALL_LANDSCAPE" && flavours apply generated 2>/dev/null &
-        fi
+        apply_auto_theme "$WALL_LANDSCAPE"
         ;;
 esac
