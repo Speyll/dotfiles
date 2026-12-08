@@ -1,6 +1,6 @@
 # dotfiles
 
-[![showcase](https://raw.githubusercontent.com/Speyll/moire/refs/heads/main/backup/still/rice/thumbnail.avif)](https://github.com/Speyll/moire/blob/main/backup/animated/rice/animated_wall.mp4)
+[![showcase](https://raw.githubusercontent.com/Speyll/moire/refs/heads/main/backup/still/rice/thumbnail.avif)](https://raw.githubusercontent.com/Speyll/moire/refs/heads/main/backup/animated/rice/animated_wall.mp4)
 
 My personal Linux setup running **Niri** on Wayland.
 
