@@ -1,0 +1,103 @@
+/* Porcelain — GTK4 colour mapping (Adwaita / Libadwaita). */
+@import url("../porcelain/palette.css");
+
+@define-color theme_bg_color @porcelain_bg;
+@define-color theme_fg_color @porcelain_fg;
+@define-color theme_base_color @porcelain_surface;
+@define-color theme_text_color @porcelain_fg;
+@define-color theme_selected_bg_color @porcelain_cyan;
+@define-color theme_selected_fg_color @porcelain_bg;
+
+@define-color theme_unfocused_bg_color @porcelain_bg;
+@define-color theme_unfocused_fg_color @porcelain_secondary;
+@define-color theme_unfocused_base_color @porcelain_surface;
+@define-color theme_unfocused_text_color @porcelain_fg;
+@define-color theme_unfocused_selected_bg_color @porcelain_elevated;
+@define-color theme_unfocused_selected_fg_color @porcelain_fg;
+
+@define-color insensitive_bg_color @porcelain_surface;
+@define-color insensitive_fg_color @porcelain_muted;
+@define-color insensitive_base_color @porcelain_surface;
+@define-color insensitive_base_fg_color @porcelain_muted;
+@define-color insensitive_selected_bg_color @porcelain_elevated;
+@define-color insensitive_selected_fg_color @porcelain_muted;
+
+@define-color borders @porcelain_elevated;
+@define-color unfocused_borders @porcelain_surface;
+@define-color content_view_bg @porcelain_surface;
+
+@define-color window_bg_color @porcelain_bg;
+@define-color window_fg_color @porcelain_fg;
+@define-color view_bg_color @porcelain_surface;
+@define-color view_fg_color @porcelain_fg;
+@define-color headerbar_bg_color @porcelain_surface;
+@define-color headerbar_fg_color @porcelain_fg;
+@define-color headerbar_border_color @porcelain_elevated;
+@define-color headerbar_backdrop_color @porcelain_bg;
+@define-color headerbar_shade_color @porcelain_bg;
+@define-color headerbar_darker_shade_color @porcelain_bg;
+@define-color card_bg_color @porcelain_surface;
+@define-color card_fg_color @porcelain_fg;
+@define-color card_shade_color @porcelain_elevated;
+@define-color dialog_bg_color @porcelain_bg;
+@define-color dialog_fg_color @porcelain_fg;
+@define-color popover_bg_color @porcelain_elevated;
+@define-color popover_fg_color @porcelain_fg;
+@define-color popover_shade_color @porcelain_bg;
+@define-color sidebar_bg_color @porcelain_surface;
+@define-color sidebar_fg_color @porcelain_fg;
+@define-color sidebar_border_color @porcelain_elevated;
+@define-color sidebar_shade_color @porcelain_bg;
+@define-color sidebar_backdrop_color @porcelain_bg;
+@define-color secondary_sidebar_bg_color @porcelain_bg;
+@define-color secondary_sidebar_fg_color @porcelain_fg;
+@define-color secondary_sidebar_border_color @porcelain_elevated;
+@define-color secondary_sidebar_shade_color @porcelain_bg;
+@define-color secondary_sidebar_backdrop_color @porcelain_bg;
+
+@define-color accent_bg_color @porcelain_cyan;
+@define-color accent_fg_color @porcelain_bg;
+@define-color accent_color @porcelain_cyan;
+@define-color destructive_bg_color @porcelain_rose;
+@define-color destructive_fg_color @porcelain_bg;
+@define-color destructive_color @porcelain_rose;
+@define-color success_color @porcelain_sage;
+@define-color success_bg_color @porcelain_sage;
+@define-color success_fg_color @porcelain_bg;
+@define-color warning_color @porcelain_butter;
+@define-color warning_bg_color @porcelain_butter;
+@define-color warning_fg_color @porcelain_bg;
+@define-color error_color @porcelain_rose;
+@define-color error_bg_color @porcelain_rose;
+@define-color error_fg_color @porcelain_bg;
+
+@define-color banner_color @porcelain_elevated;
+@define-color overview_bg_color @porcelain_bg;
+@define-color overview_fg_color @porcelain_fg;
+@define-color thumbnail_bg_color @porcelain_surface;
+@define-color thumbnail_fg_color @porcelain_fg;
+@define-color border_color @porcelain_elevated;
+@define-color scrollbar_outline_color @porcelain_elevated;
+@define-color slider_border_color @porcelain_elevated;
+@define-color active_toggle_bg_color @porcelain_cyan;
+@define-color active_toggle_fg_color @porcelain_bg;
+
+@define-color link_color @porcelain_cyan;
+@define-color link_visited_color @porcelain_pink;
+
+@define-color tooltip_bg_color @porcelain_elevated;
+@define-color tooltip_fg_color @porcelain_fg;
+@define-color tooltip_border_color @porcelain_elevated;
+
+@define-color theme_tooltip_bg_color @porcelain_elevated;
+@define-color theme_tooltip_fg_color @porcelain_fg;
+@define-color theme_button_bg_color @porcelain_surface;
+@define-color theme_button_fg_color @porcelain_fg;
+@define-color theme_button_background_normal @porcelain_surface;
+@define-color theme_button_foreground_normal @porcelain_fg;
+@define-color theme_button_decoration_focus @porcelain_cyan;
+@define-color theme_button_decoration_hover @porcelain_cyan;
+@define-color theme_header_background @porcelain_surface;
+@define-color theme_header_foreground @porcelain_fg;
+@define-color theme_titlebar_background @porcelain_surface;
+@define-color theme_titlebar_foreground @porcelain_fg;

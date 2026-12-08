@@ -1,0 +1,47 @@
+@import 'colors.css';
+
+/* Porcelain GTK3 — Adwaita-compatible colour refinements.
+   Preserve native widget geometry, typography and rendering. */
+
+window                                   { background-color: @porcelain_bg; }
+dialog, messagedialog                    { background-color: @porcelain_surface; }
+headerbar                                { background-image: none; background-color: @porcelain_surface; }
+entry, textview text                     { background-color: @porcelain_surface; }
+popover, menu                            { background-color: @porcelain_elevated; }
+notebook tab                             { background-image: none; background-color: @porcelain_elevated; }
+notebook tab:checked                     { background-image: none; background-color: @porcelain_surface; color: @porcelain_fg; }
+scrollbar slider                         { background-color: @porcelain_elevated; }
+treeview.view                            { background-color: @porcelain_surface; }
+.sidebar                                 { background-color: @porcelain_bg; }
+
+notebook > header > tabs > tab:checked   { box-shadow: inset 0 -2px @porcelain_cyan; }
+headerbar button:checked                 { background-image: none; background-color: @porcelain_elevated; color: @porcelain_fg; }
+
+button.suggested-action                  { background-image: none; background-color: @porcelain_cyan; border-color: @porcelain_cyan; color: @porcelain_bg; }
+switch:checked                           { background-image: none; background-color: @porcelain_cyan; border-color: @porcelain_cyan; }
+check:checked, radio:checked,
+check:indeterminate                      { background-image: none; background-color: @porcelain_cyan; border-color: @porcelain_cyan; color: @porcelain_bg; }
+scale highlight                          { background-image: none; background-color: @porcelain_cyan; }
+progressbar progress                     { background-image: none; background-color: @porcelain_cyan; }
+
+levelbar block.filled                    { background-color: @porcelain_cyan; border-color: @porcelain_cyan; }
+levelbar block.high                      { background-color: @porcelain_sage; border-color: @porcelain_sage; }
+levelbar block.low                       { background-color: @porcelain_butter; border-color: @porcelain_butter; }
+levelbar block.full                      { background-color: @porcelain_sage; border-color: @porcelain_sage; }
+
+button.destructive-action                { background-image: none; background-color: @porcelain_rose; border-color: @porcelain_rose; color: @porcelain_bg; }
+button.destructive-action:disabled       { background-image: none; background-color: @porcelain_elevated; border-color: @porcelain_elevated; color: @porcelain_muted; }
+
+entry:focus                              { border-color: @porcelain_cyan; }
+entry.error, entry.error:focus           { border-color: @porcelain_rose; }
+
+menuitem:hover, menuitem:selected        { background-color: @porcelain_cyan; color: @porcelain_bg; }
+list row:selected                        { background-color: @porcelain_cyan; color: @porcelain_bg; }
+treeview.view:selected                   { background-color: @porcelain_cyan; color: @porcelain_bg; }
+entry selection                          { background-color: @porcelain_cyan; color: @porcelain_bg; }
+
+*:link                                   { color: @porcelain_cyan; }
+button.link                              { color: @porcelain_cyan; }
+infobar.info, infobar.question           { background-color: @porcelain_elevated; color: @porcelain_fg; }
+infobar.warning                          { background-color: @porcelain_butter; color: @porcelain_bg; }
+infobar.error                            { background-color: @porcelain_rose; color: @porcelain_bg; }

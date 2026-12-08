@@ -14,15 +14,15 @@ layout {
     focus-ring {
         off
         width 1.5
-        active-color "#d5c4a1"
-        inactive-color "#282828"
+        active-color "#88c9ce"
+        inactive-color "#2b2c33"
     }
 
     border {
         off
         width 2
-        active-color "#d5c4a1"
-        inactive-color "#282828"
+        active-color "#88c9ce"
+        inactive-color "#2b2c33"
     }
 
     tab-indicator {
@@ -34,30 +34,30 @@ layout {
         position "left"
         gaps-between-tabs 8
         corner-radius 5
-        active-color "#d5c4a1"
-        inactive-color "#282828"
+        active-color "#88c9ce"
+        inactive-color "#2b2c33"
         urgent-color "blue"
     }
 
     insert-hint {
         // off
         on
-        color "#ffc87f80"
-        // gradient from="#ffbb6680" to="#ffc88080" angle=45 relative-to="workspace-view"
+        color "#88c9ce80"
+        // gradient from="#88c9ce80" to="#cd9fbd80" angle=45 relative-to="workspace-view"
     }
 }
 
 overview {
     zoom 0.50
-    backdrop-color "#282828"
+    backdrop-color "#222329"
 }
 
 recent-windows {
     debounce-ms 750
     open-delay-ms 50
     highlight {
-        active-color "#999999ff"
-        urgent-color "#ff9999ff"
+        active-color "#88c9ceff"
+        urgent-color "#e39aaaff"
         padding 30
         corner-radius 8
     }

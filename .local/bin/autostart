@@ -31,7 +31,7 @@ if have dbus-update-activation-environment; then
 fi
 
 # 3. Clean Previous Session Daemons
-killall -q flavours mpvpaper swaybg fnott wlsunset cliphist waybar mako hypridle openrgb sunshine lxqt-policykit-agent
+killall -q mpvpaper swaybg fnott wlsunset cliphist waybar mako hypridle openrgb sunshine lxqt-policykit-agent
 sleep 0.5
 
 # 4. Secret Service (gnome-keyring)
@@ -67,6 +67,8 @@ start_keyring
 if have gsettings; then
     gsettings set org.gnome.desktop.interface cursor-theme "$CURSOR"
     gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'
+    gsettings set org.gnome.desktop.interface icon-theme 'breeze-dark'
+    gsettings set org.gnome.desktop.interface accent-color 'teal'
 fi
 [ -n "$SWAYSOCK" ] && have swaymsg && swaymsg seat seat0 xcursor_theme "$CURSOR"
 

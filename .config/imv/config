@@ -1,0 +1,9 @@
+[options]
+background = 222329
+overlay_text_color = e8e8ee
+overlay_background_color = 222329
+overlay = false
+overlay_font = monospace:14
+overlay_background_alpha = AC
+overlay_position_bottom = true
+scaling_mode = full

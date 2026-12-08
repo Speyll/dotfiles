@@ -1,0 +1,125 @@
+@import 'colors.css';
+
+/* Libadwaita 1.10 palette mapping.
+   Keep native Libadwaita surfaces, shadows, geometry and popover rendering.
+   Do not add generic background rules to popover/window/headerbar. */
+window {
+  --window-bg-color: @porcelain_bg;
+  --window-fg-color: @porcelain_fg;
+
+  --view-bg-color: @porcelain_surface;
+  --view-fg-color: @porcelain_fg;
+
+  --headerbar-bg-color: @porcelain_surface;
+  --headerbar-fg-color: @porcelain_fg;
+  --headerbar-border-color: @porcelain_elevated;
+  --headerbar-backdrop-color: @porcelain_bg;
+  --headerbar-shade-color: @porcelain_bg;
+  --headerbar-darker-shade-color: @porcelain_bg;
+
+  --card-bg-color: @porcelain_surface;
+  --card-fg-color: @porcelain_fg;
+  --card-shade-color: @porcelain_elevated;
+
+  --dialog-bg-color: @porcelain_bg;
+  --dialog-fg-color: @porcelain_fg;
+
+  --popover-bg-color: @porcelain_elevated;
+  --popover-fg-color: @porcelain_fg;
+  --popover-shade-color: @porcelain_bg;
+
+  --sidebar-bg-color: @porcelain_surface;
+  --sidebar-fg-color: @porcelain_fg;
+  --sidebar-border-color: @porcelain_elevated;
+  --sidebar-shade-color: @porcelain_bg;
+  --sidebar-backdrop-color: @porcelain_bg;
+
+  --secondary-sidebar-bg-color: @porcelain_bg;
+  --secondary-sidebar-fg-color: @porcelain_fg;
+  --secondary-sidebar-border-color: @porcelain_elevated;
+  --secondary-sidebar-shade-color: @porcelain_bg;
+  --secondary-sidebar-backdrop-color: @porcelain_bg;
+
+  --accent-bg-color: @porcelain_cyan;
+  --accent-fg-color: @porcelain_bg;
+  --accent-color: @porcelain_cyan;
+
+  --destructive-bg-color: @porcelain_rose;
+  --destructive-fg-color: @porcelain_bg;
+  --destructive-color: @porcelain_rose;
+
+  --success-color: @porcelain_sage;
+  --success-bg-color: @porcelain_sage;
+  --success-fg-color: @porcelain_bg;
+
+  --warning-color: @porcelain_butter;
+  --warning-bg-color: @porcelain_butter;
+  --warning-fg-color: @porcelain_bg;
+
+  --error-color: @porcelain_rose;
+  --error-bg-color: @porcelain_rose;
+  --error-fg-color: @porcelain_bg;
+
+  --banner-color: @porcelain_elevated;
+  --overview-bg-color: @porcelain_bg;
+  --overview-fg-color: @porcelain_fg;
+  --thumbnail-bg-color: @porcelain_surface;
+  --thumbnail-fg-color: @porcelain_fg;
+  --border-color: @porcelain_elevated;
+  --scrollbar-outline-color: @porcelain_elevated;
+  --slider-border-color: @porcelain_elevated;
+
+  --active-toggle-bg-color: @porcelain_cyan;
+  --active-toggle-fg-color: @porcelain_bg;
+}
+
+/* Targeted accent fixes for plain GTK4 widgets and remaining Adwaita internals. */
+button.suggested-action {
+  background-image: none;
+  background-color: @porcelain_cyan;
+  border-color: @porcelain_cyan;
+  color: @porcelain_bg;
+}
+switch:checked {
+  background-image: none;
+  background-color: @porcelain_cyan;
+  border-color: @porcelain_cyan;
+}
+check:checked, radio:checked {
+  background-image: none;
+  background-color: @porcelain_cyan;
+  border-color: @porcelain_cyan;
+  color: @porcelain_bg;
+}
+progressbar progress {
+  background-image: none;
+  background-color: @porcelain_cyan;
+  border-color: @porcelain_cyan;
+}
+scale highlight {
+  background-image: none;
+  background-color: @porcelain_cyan;
+  border-color: @porcelain_cyan;
+}
+
+/* Plain GTK4 compatibility only; Libadwaita surfaces use custom properties. */
+entry { background-color: @porcelain_surface; }
+
+button.destructive-action {
+  background-image: none;
+  background-color: @porcelain_rose;
+  border-color: @porcelain_rose;
+  color: @porcelain_bg;
+}
+button.destructive-action:disabled {
+  background-image: none;
+  background-color: @porcelain_elevated;
+  border-color: @porcelain_elevated;
+  color: @porcelain_muted;
+}
+
+list row:selected     { background-color: @porcelain_cyan; color: @porcelain_bg; }
+listview row:selected { background-color: @porcelain_cyan; color: @porcelain_bg; }
+listview row:hover    { background-color: @porcelain_elevated; }
+
+*:link { color: @porcelain_cyan; }

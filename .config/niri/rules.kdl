@@ -51,7 +51,7 @@ window-rule {
 
 window-rule {
     match app-id="^pcmanfm-qt$"
-    opacity 0.97;
+    opacity 0.98;
     background-effect {
         blur true
         xray true
@@ -92,7 +92,7 @@ window-rule {
     // Updated title regex to include shadps4
     match title=r#"(?i)emulator|yuzu|ryujinx|pcsx2|rpcs3|edin|dolphin|retroarch|shadps4"#
 
-    variable-refresh-rate true
+    variable-refresh-rate false
 }
 
 window-rule {

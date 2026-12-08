@@ -1,26 +1,27 @@
 /*
-*
-* Base16 Gruvbox dark, medium
-* Author: Dawid Kurek (dawikur@gmail.com), morhetz (https://github.com/morhetz/gruvbox)
-*
-*/
+ * Porcelain — Balanced Dark
+ * Waybar consumes the canonical palette and exposes the Base16 names used by
+ * the existing stylesheet.
+ */
 
-@define-color base00 #282828;
-@define-color base01 #3c3836;
-@define-color base02 #504945;
-@define-color base03 #665c54;
-@define-color base04 #bdae93;
-@define-color base05 #d5c4a1;
-@define-color base06 #ebdbb2;
-@define-color base07 #fbf1c7;
-@define-color base08 #fb4934;
-@define-color base09 #fe8019;
-@define-color base0A #fabd2f;
-@define-color base0B #b8bb26;
-@define-color base0C #8ec07c;
-@define-color base0D #83a598;
-@define-color base0E #d3869b;
-@define-color base0F #d65d0e;
-/* @define-color bg rgba(40, 40, 40, 0.90); */
-@define-color bg rgba(0, 0, 0, 1);
-@define-color accentDim rgba(142, 192, 124, 0.35);
+@import url("../porcelain/palette.css");
+
+@define-color base00 @porcelain_bg;
+@define-color base01 @porcelain_surface;
+@define-color base02 @porcelain_elevated;
+@define-color base03 @porcelain_muted;
+@define-color base04 @porcelain_secondary;
+@define-color base05 @porcelain_fg;
+@define-color base06 @porcelain_bright;
+@define-color base07 @porcelain_brightest;
+@define-color base08 @porcelain_rose;
+@define-color base09 @porcelain_peach;
+@define-color base0A @porcelain_butter;
+@define-color base0B @porcelain_sage;
+@define-color base0C @porcelain_cyan;
+@define-color base0D @porcelain_blue;
+@define-color base0E @porcelain_lavender;
+@define-color base0F @porcelain_pink;
+
+@define-color bg alpha(@porcelain_bg, 0.90);
+@define-color accentDim alpha(@porcelain_cyan, 0.35);

@@ -359,15 +359,6 @@ apply_mixed_wallpapers() {
     done
 }
 
-apply_auto_theme() {
-    theme_image="$1"
-    [ "$THEME_MODE" = "auto" ] || return 0
-    [ -s "$theme_image" ] || return 0
-    command -v flavours >/dev/null 2>&1 || return 0
-    (flavours generate dark "$theme_image" && flavours apply generated >/dev/null 2>&1) &
-    track_bg $!
-}
-
 # --- Kill background work from previous runs ---
 kill_tracked_runs() {
     if [ -f "$PID_FILE" ]; then
@@ -436,23 +427,15 @@ if [ "$#" -gt 0 ]; then
             manual_image="$CACHE_DIR/manual_img.$extension"
             cp -f "$TARGET" "$manual_image" || exit 1
             apply_swaybg "$manual_image" "$manual_image" "$MONITOR"
-            apply_auto_theme "$manual_image"
             ;;
     esac
     exit 0
-fi
-
-# --- Fixed theme if configured ---
-if [ "$THEME_MODE" = "fixed" ] && command -v flavours >/dev/null 2>&1; then
-    flavours apply "$THEME_NAME" >/dev/null 2>&1 &
-    track_bg $!
 fi
 
 # --- Full session startup ---
 case "$MODE" in
     swaybg-random-online)
         apply_swaybg "$WALL_LANDSCAPE" "$WALL_PORTRAIT"
-        apply_auto_theme "$WALL_LANDSCAPE"
 
         (
             landscape_url=$(fetch_url "$ONLINE_WALL_LANDSCAPE")
@@ -468,7 +451,6 @@ case "$MODE" in
                 [ "$portrait_ok" -eq 1 ] || CACHE_PORTRAIT="$WALL_PORTRAIT"
                 clean_wallpaper
                 apply_swaybg "$CACHE_LANDSCAPE" "$CACHE_PORTRAIT"
-                apply_auto_theme "$CACHE_LANDSCAPE"
             fi
         ) >/dev/null 2>&1 &
         track_bg $!
@@ -486,7 +468,6 @@ case "$MODE" in
         [ -f "$target_portrait" ] && cp -f "$target_portrait" "$CACHE_PORTRAIT"
 
         apply_swaybg "$CACHE_LANDSCAPE" "$CACHE_PORTRAIT"
-        apply_auto_theme "$CACHE_LANDSCAPE"
         ;;
 
     mpvpaper-online)
@@ -534,11 +515,9 @@ case "$MODE" in
         ) >/dev/null 2>&1 &
         track_bg $!
 
-        apply_auto_theme "$WALL_LANDSCAPE"
         ;;
 
     *)
         apply_swaybg "$WALL_LANDSCAPE" "$WALL_PORTRAIT"
-        apply_auto_theme "$WALL_LANDSCAPE"
         ;;
 esac

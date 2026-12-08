@@ -8,21 +8,19 @@ return {
                 show_index = false,        -- show buffer indexes (not the actual buffer numbers) in bufferline
             },
             theme = 'custom',
-            -- Start flavours
             custom_theme = {
-                text = {gui = "#282828", cterm = "235", cterm16 = "0"},
-                normal = {gui = "#83a598", cterm = "109", cterm16 = "6"},
-                insert = {gui = "#b8bb26", cterm = "142", cterm16 = "2"},
-                replace = {gui = "#fabd2f", cterm = "214", cterm16 = "3"},
+                text = {gui = "#222329", cterm = "235", cterm16 = "0"},
+                normal = {gui = "#9abce3", cterm = "110", cterm16 = "6"},
+                insert = {gui = "#9ac8a8", cterm = "108", cterm16 = "2"},
+                replace = {gui = "#e3c77f", cterm = "180", cterm16 = "3"},
                 inactive_comment = {gui = "NONE", cterm = "NONE", cterm16 = "NONE"},
                 inactive_cursor = {gui = "NONE", cterm = "NONE", cterm16 = "NONE"},
                 inactive_menu = {gui = "NONE", cterm = "NONE", cterm16 = "NONE"},
-                visual = {gui = "#8ec07c", cterm = "108", cterm16 = "6"},
-                command = {gui = "#d3869b", cterm = "132", cterm16 = "5"},
-                alt_text = {gui = "#ebdbb2", cterm = "223", cterm16 = "7"},
-                warning = {gui = "#fb4934", cterm = "167", cterm16 = "1"},
+                visual = {gui = "#88c9ce", cterm = "116", cterm16 = "6"},
+                command = {gui = "#bba8e3", cterm = "140", cterm16 = "5"},
+                alt_text = {gui = "#e8e8ee", cterm = "255", cterm16 = "7"},
+                warning = {gui = "#e39aaa", cterm = "174", cterm16 = "1"},
             },
-            -- End flavours
             sections = {         -- define sections
                 {class = 'mode', item = require('hardline.parts.mode').get_item},
                 {class = 'high', item = require('hardline.parts.git').get_item, hide = 100},

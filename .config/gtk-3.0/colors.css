@@ -1,0 +1,50 @@
+/* Porcelain — GTK3 colour mapping (Adwaita-compatible). */
+@import url("../porcelain/palette.css");
+
+@define-color theme_bg_color @porcelain_bg;
+@define-color theme_fg_color @porcelain_fg;
+@define-color theme_base_color @porcelain_surface;
+@define-color theme_text_color @porcelain_fg;
+@define-color theme_selected_bg_color @porcelain_cyan;
+@define-color theme_selected_fg_color @porcelain_bg;
+
+@define-color theme_unfocused_bg_color @porcelain_bg;
+@define-color theme_unfocused_fg_color @porcelain_secondary;
+@define-color theme_unfocused_base_color @porcelain_surface;
+@define-color theme_unfocused_text_color @porcelain_fg;
+@define-color theme_unfocused_selected_bg_color @porcelain_elevated;
+@define-color theme_unfocused_selected_fg_color @porcelain_fg;
+
+@define-color insensitive_bg_color @porcelain_surface;
+@define-color insensitive_fg_color @porcelain_muted;
+@define-color insensitive_base_color @porcelain_surface;
+@define-color insensitive_base_fg_color @porcelain_muted;
+@define-color insensitive_selected_bg_color @porcelain_elevated;
+@define-color insensitive_selected_fg_color @porcelain_muted;
+
+@define-color borders @porcelain_elevated;
+@define-color unfocused_borders @porcelain_surface;
+@define-color content_view_bg @porcelain_surface;
+
+@define-color link_color @porcelain_cyan;
+@define-color link_visited_color @porcelain_pink;
+@define-color error_color @porcelain_rose;
+@define-color warning_color @porcelain_butter;
+@define-color success_color @porcelain_sage;
+
+@define-color tooltip_bg_color @porcelain_elevated;
+@define-color tooltip_fg_color @porcelain_fg;
+@define-color tooltip_border_color @porcelain_elevated;
+
+@define-color theme_tooltip_bg_color @porcelain_elevated;
+@define-color theme_tooltip_fg_color @porcelain_fg;
+@define-color theme_button_bg_color @porcelain_surface;
+@define-color theme_button_fg_color @porcelain_fg;
+@define-color theme_button_background_normal @porcelain_surface;
+@define-color theme_button_foreground_normal @porcelain_fg;
+@define-color theme_button_decoration_focus @porcelain_cyan;
+@define-color theme_button_decoration_hover @porcelain_cyan;
+@define-color theme_header_background @porcelain_surface;
+@define-color theme_header_foreground @porcelain_fg;
+@define-color theme_titlebar_background @porcelain_surface;
+@define-color theme_titlebar_foreground @porcelain_fg;

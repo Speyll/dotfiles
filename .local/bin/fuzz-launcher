@@ -98,7 +98,7 @@ toggle_keyboard() {
     if pkill -x wvkbd-mobintl; then
         exit 0
     else
-        exec wvkbd-mobintl -H 50 -R 5 --bg "#282828" --fg "#ffffff" --fn "monospace 12" --alpha 200
+        exec wvkbd-mobintl -H 50 -R 5 --bg "#222329" --fg "#e8e8ee" --fn "monospace 12" --alpha 200
     fi
 }
 

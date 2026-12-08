@@ -1,0 +1,233 @@
+/*
+ * Porcelain — Balanced Dark
+ * Firefox userChrome.css
+ *
+ * Quiet, compact browser chrome with soft surfaces, rounded-square controls,
+ * and a restrained cyan active-state accent.
+ * Website content is not styled.
+ */
+
+/* ── Palette ───────────────────────────────────────────────────────────── */
+
+:root {
+  --porcelain-bg: #222329;
+  --porcelain-surface: #2b2c33;
+  --porcelain-raised: #393a45;
+  --porcelain-muted: #7d7f8b;
+  --porcelain-secondary: #aeb0bd;
+  --porcelain-fg: #e8e8ee;
+  --porcelain-bright: #f1f1f5;
+  --porcelain-cyan: #88c9ce;
+  --porcelain-cyan-soft: #88c9ce20;
+
+  --toolbar-bgcolor: var(--porcelain-bg) !important;
+  --toolbar-color: var(--porcelain-fg) !important;
+  --toolbarbutton-icon-fill: var(--porcelain-secondary) !important;
+  --toolbarbutton-icon-fill-attention: var(--porcelain-cyan) !important;
+
+  --lwt-accent-color: var(--porcelain-bg) !important;
+  --lwt-text-color: var(--porcelain-fg) !important;
+
+  --urlbar-background-color: var(--porcelain-surface) !important;
+  --urlbar-color: var(--porcelain-fg) !important;
+  --urlbar-border-color: transparent !important;
+  --urlbar-focused-border-color: transparent !important;
+
+  --toolbar-field-background-color: var(--porcelain-surface) !important;
+  --toolbar-field-color: var(--porcelain-fg) !important;
+  --toolbar-field-border-color: transparent !important;
+  --toolbar-field-focus-border-color: transparent !important;
+
+  --arrowpanel-background: var(--porcelain-surface) !important;
+  --arrowpanel-color: var(--porcelain-fg) !important;
+  --arrowpanel-border-color: transparent !important;
+  --panel-background: var(--porcelain-surface) !important;
+  --panel-color: var(--porcelain-fg) !important;
+  --panel-border-color: transparent !important;
+
+  --focus-outline-color: var(--porcelain-cyan) !important;
+}
+
+/* ── Frame and toolbars ────────────────────────────────────────────────── */
+
+#navigator-toolbox,
+#nav-bar,
+#PersonalToolbar,
+#TabsToolbar,
+#sidebar-box,
+#sidebar,
+#sidebar-header {
+  background: var(--porcelain-bg) !important;
+  color: var(--porcelain-fg) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+#navigator-toolbox,
+#nav-bar {
+  border-bottom: 0 !important;
+}
+
+/* Keep toolbar controls compact and square-rounded, not circular. */
+toolbar .toolbarbutton-1,
+toolbarbutton.bookmark-item,
+#PanelUI-button > .toolbarbutton-1,
+#PlacesToolbarItems > .bookmark-item {
+  border-radius: 8px !important;
+  transition: background-color 120ms ease, color 120ms ease !important;
+}
+
+toolbar .toolbarbutton-1 > .toolbarbutton-icon,
+toolbar .toolbarbutton-1 > .toolbarbutton-badge-stack {
+  border-radius: 6px !important;
+}
+
+toolbar .toolbarbutton-1:hover,
+toolbarbutton.bookmark-item:hover,
+#PanelUI-button > .toolbarbutton-1:hover,
+#PlacesToolbarItems > .bookmark-item:hover {
+  background: var(--porcelain-raised) !important;
+  color: var(--porcelain-bright) !important;
+}
+
+toolbar .toolbarbutton-1[open="true"],
+toolbar .toolbarbutton-1[checked="true"] {
+  background: var(--porcelain-cyan-soft) !important;
+  color: var(--porcelain-cyan) !important;
+}
+
+/* ── Address bar ───────────────────────────────────────────────────────── */
+
+/* A single soft surface instead of a hard outlined field. */
+#urlbar-background,
+#searchbar {
+  background: var(--porcelain-surface) !important;
+  border: 1px solid transparent !important;
+  border-radius: 9px !important;
+  box-shadow: none !important;
+}
+
+#urlbar[focused="true"] > #urlbar-background,
+#urlbar[open="true"] > #urlbar-background,
+#searchbar:focus-within {
+  background: var(--porcelain-raised) !important;
+  border-color: transparent !important;
+  box-shadow: inset 0 0 0 1px #88c9ce75 !important;
+}
+
+#urlbar,
+#searchbar,
+#urlbar-input,
+.searchbar-textbox {
+  color: var(--porcelain-fg) !important;
+}
+
+#identity-box,
+#tracking-protection-icon-container {
+  border-radius: 7px !important;
+}
+
+#identity-box:hover,
+#tracking-protection-icon-container:hover {
+  background: var(--porcelain-raised) !important;
+}
+
+/* ── Vertical tabs ─────────────────────────────────────────────────────── */
+
+/* Keep Firefox's native vertical-tab layout and sizing. Only restyle states. */
+#tabbrowser-tabs .tab-background {
+  border: 0 !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+
+#tabbrowser-tabs .tabbrowser-tab {
+  color: var(--porcelain-secondary) !important;
+}
+
+#tabbrowser-tabs .tabbrowser-tab:hover .tab-background {
+  background: var(--porcelain-raised) !important;
+}
+
+#tabbrowser-tabs .tabbrowser-tab[selected] .tab-background {
+  background: var(--porcelain-cyan-soft) !important;
+}
+
+#tabbrowser-tabs .tabbrowser-tab[selected] .tab-label {
+  color: var(--porcelain-bright) !important;
+  font-weight: 600 !important;
+}
+
+#tabbrowser-tabs .tabbrowser-tab[selected] .tab-icon-image {
+  fill: var(--porcelain-cyan) !important;
+}
+
+/* Remove Firefox's extra selected-tab focus ring / outline. */
+#tabbrowser-tabs .tabbrowser-tab:focus-visible .tab-background,
+#tabbrowser-tabs .tabbrowser-tab[selected] .tab-background {
+  outline: none !important;
+}
+
+/* New-tab and sidebar controls use the same rounded-square language. */
+#tabs-newtab-button,
+#vertical-tabs-newtab-button,
+#sidebar-button {
+  border-radius: 8px !important;
+}
+
+/* ── Menus and panels ──────────────────────────────────────────────────── */
+
+menupopup,
+panel {
+  --panel-background: var(--porcelain-surface) !important;
+  --panel-color: var(--porcelain-fg) !important;
+  --panel-border-color: transparent !important;
+  color: var(--porcelain-fg) !important;
+}
+
+menupopup,
+.panel-arrowcontent {
+  border: 0 !important;
+  border-radius: 10px !important;
+  box-shadow: 0 8px 28px #00000045 !important;
+}
+
+menupopup > menu,
+menupopup > menuitem,
+.subviewbutton,
+.widget-overflow-list .toolbarbutton-1 {
+  border-radius: 6px !important;
+}
+
+menupopup > menu[_moz-menuactive="true"],
+menupopup > menuitem[_moz-menuactive="true"],
+.subviewbutton:hover,
+.widget-overflow-list .toolbarbutton-1:hover {
+  background: var(--porcelain-raised) !important;
+  color: var(--porcelain-bright) !important;
+}
+
+/* ── Sidebar edges ─────────────────────────────────────────────────────── */
+
+#sidebar-splitter {
+  width: 1px !important;
+  min-width: 1px !important;
+  border: 0 !important;
+  background: #393a45 !important;
+}
+
+/* ── Tooltips and focus ────────────────────────────────────────────────── */
+
+tooltip,
+#tooltip,
+#aHTMLTooltip {
+  --tooltip-bgcolor: var(--porcelain-raised) !important;
+  --tooltip-color: var(--porcelain-bright) !important;
+  color: var(--porcelain-bright) !important;
+}
+
+/* Keep keyboard focus visible without adding permanent outlines to controls. */
+:where(toolbarbutton, .subviewbutton, menuitem, menu):focus-visible {
+  outline: 1px solid #88c9ce80 !important;
+  outline-offset: -2px !important;
+}

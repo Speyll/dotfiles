@@ -1,0 +1,25 @@
+/*
+ * Porcelain — Balanced Dark
+ * Canonical palette. Single source of truth.
+ */
+@define-color porcelain_bg #222329;
+@define-color porcelain_surface #2b2c33;
+@define-color porcelain_elevated #393a45;
+@define-color porcelain_muted #7d7f8b;
+@define-color porcelain_secondary #aeb0bd;
+@define-color porcelain_fg #e8e8ee;
+@define-color porcelain_bright #f1f1f5;
+@define-color porcelain_brightest #fafafd;
+
+@define-color porcelain_rose #e39aaa;
+@define-color porcelain_peach #dda58f;
+@define-color porcelain_butter #e3c77f;
+@define-color porcelain_sage #9ac8a8;
+@define-color porcelain_cyan #88c9ce;
+@define-color porcelain_blue #9abce3;
+@define-color porcelain_lavender #bba8e3;
+@define-color porcelain_pink #cd9fbd;
+
+@define-color porcelain_accent @porcelain_cyan;
+@define-color porcelain_selection_bg @porcelain_cyan;
+@define-color porcelain_selection_fg @porcelain_bg;

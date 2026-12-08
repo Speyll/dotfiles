@@ -1,0 +1,57 @@
+/* Porcelain Fusion refinement.
+   Palette roles provide all colours. Keep Fusion's native widget geometry
+   and native painting wherever possible. */
+
+/* Remove borders only from chrome containers. */
+QMenuBar, QToolBar, QStatusBar {
+    border: none;
+}
+
+QTabBar::tab:selected {
+    color: palette(bright-text);
+}
+
+/* Base and Mid share the surface colour; Light is the elevated border role. */
+QLineEdit {
+    background-color: palette(base);
+    border: 1px solid palette(light);
+    border-radius: 4px;
+    selection-background-color: palette(highlight);
+    selection-color: palette(highlighted-text);
+}
+QLineEdit:focus {
+    border-color: palette(highlight);
+}
+
+QProgressBar {
+    background-color: palette(base);
+    border: 1px solid palette(light);
+    border-radius: 4px;
+    text-align: center;
+}
+QProgressBar::chunk {
+    background-color: palette(highlight);
+    border-radius: 3px;
+}
+
+QScrollBar {
+    background: palette(dark);
+    border: none;
+}
+QScrollBar::handle {
+    background: palette(mid);
+    border-radius: 4px;
+}
+QScrollBar::handle:hover, QScrollBar::handle:pressed {
+    background: palette(highlight);
+}
+QScrollBar::add-line, QScrollBar::sub-line {
+    background: palette(window);
+    border: none;
+}
+QScrollBar::add-page, QScrollBar::sub-page {
+    background: palette(dark);
+}
+QScrollBar:disabled {
+    background: palette(window);
+}
