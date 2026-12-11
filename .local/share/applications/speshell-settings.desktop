@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Speshell Settings
+Comment=Terminal control center for session settings
+GenericName=Session Control Center
+Keywords=settings;control;center;wallpaper;cursor;network;bluetooth;night light;
+Exec=foot -e speshell-settings
+Icon=preferences-system
+Terminal=false
+StartupNotify=false
+Categories=Settings;

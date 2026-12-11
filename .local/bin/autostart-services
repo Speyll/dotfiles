@@ -1,10 +1,16 @@
 #!/bin/sh
 
-CONFIG="$HOME/.config/autostart.env"
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/session.env"
 [ -f "$CONFIG" ] && . "$CONFIG"
 
+WAYBAR_STYLE=${WAYBAR_STYLE:-none}
+AUDIO=${AUDIO:-false}
+NIGHT_LIGHT=${NIGHT_LIGHT:-true}
+
 foot --server &
-wlsunset -l 36.7 -L 3.08 &
+if [ "$NIGHT_LIGHT" != false ] && command -v wlsunset >/dev/null 2>&1; then
+    wlsunset -l "${NIGHT_LIGHT_LAT:-36.7}" -L "${NIGHT_LIGHT_LON:-3.08}" -t "${NIGHT_LIGHT_TEMP:-4000}" &
+fi
 fnott &
 wl-paste --type text --watch cliphist -max-items 500 store &
 wl-paste --type image --watch cliphist -max-items 100 store &

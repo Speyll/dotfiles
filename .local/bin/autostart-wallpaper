@@ -1,7 +1,25 @@
 #!/bin/sh
 
-CONFIG="$HOME/.config/autostart.env"
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/session.env"
 [ -f "$CONFIG" ] && . "$CONFIG"
+
+# --- Local sources -------------------------------------------------------
+# Defaults, not settings: override from the environment if needed, but keep
+# user-facing choices in session.env so the UI can manage them.
+WALL_DIR="${WALLPAPER_DIR:-${XDG_PICTURES_DIR:-$HOME/Pictures}/walls}"
+case $WALL_DIR in
+    '~')   WALL_DIR="$HOME" ;;
+    '~/'*) WALL_DIR="$HOME/${WALL_DIR#'~/'}" ;;
+esac
+WALL_LANDSCAPE="${WALL_LANDSCAPE:-$WALL_DIR/wall}"
+WALL_PORTRAIT="${WALL_PORTRAIT:-$WALL_DIR/portrait_wall}"
+
+ONLINE_WALL_LANDSCAPE="${ONLINE_WALL_LANDSCAPE:-https://speyll.github.io/moire/feeds/landscape.txt}"
+ONLINE_WALL_PORTRAIT="${ONLINE_WALL_PORTRAIT:-https://speyll.github.io/moire/feeds/portrait.txt}"
+ONLINE_VID_LANDSCAPE="${ONLINE_VID_LANDSCAPE:-https://speyll.github.io/moire/feeds/animated/landscape.txt}"
+ONLINE_VID_PORTRAIT="${ONLINE_VID_PORTRAIT:-https://speyll.github.io/moire/feeds/animated/portrait.txt}"
+
+LOG="${LOG:-${XDG_CACHE_HOME:-$HOME/.cache}/autostart.log}"
 
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/autostart-wallpaper"
 RUN_DIR="$CACHE_DIR/run"
@@ -433,7 +451,7 @@ if [ "$#" -gt 0 ]; then
 fi
 
 # --- Full session startup ---
-case "$MODE" in
+case "${WALLPAPER_MODE:-swaybg-local}" in
     swaybg-random-online)
         apply_swaybg "$WALL_LANDSCAPE" "$WALL_PORTRAIT"
 
@@ -457,7 +475,6 @@ case "$MODE" in
         ;;
 
     swaybg-random)
-        WALL_DIR="${XDG_PICTURES_DIR:-$HOME/Pictures}/walls"
         landscape_file=$(find "$WALL_DIR" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.avif' \) ! -iname 'vert-*' 2>/dev/null | shuf -n 1)
         portrait_file=$(find "$WALL_DIR" -maxdepth 1 -type f \( -iname 'vert-*.jpg' -o -iname 'vert-*.jpeg' -o -iname 'vert-*.png' -o -iname 'vert-*.webp' -o -iname 'vert-*.avif' \) 2>/dev/null | shuf -n 1)
 

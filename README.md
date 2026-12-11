@@ -26,6 +26,7 @@ Most of the setup follows **Porcelain**, It gives the desktop a consistent look 
 | Browser | Firefox |
 | Media | mpv / imv |
 | Wallpaper | swaybg / mpvpaper |
+| Settings | speshell-settings (`~/.config/session.env`) |
 
 ## Porcelain
 
@@ -44,6 +45,8 @@ No installer or dotfiles manager. The repository mirrors `$HOME`, so I copy file
 
 To launch niri (or any wayland standalone compositor really) I do `start-comp niri-session` you should check the start-comp script in ~/.local/bin if interessed.
 
-Check the machine-specific paths before copying, especially monitor names, the headphone EQ profile path, and autostart settings.
+Session settings (wallpaper, bar, cursor, keyboard, audio, night light, network, bluetooth) live in `.config/session.env`. Edit that file directly or run `speshell-settings`: the terminal UI writes the same file and can apply most changes live.
+
+Check the machine-specific paths before copying, especially monitor names, the headphone EQ profile path, the wallpaper folder, and the night-light coordinates in `session.env`.
 
 Use whatever you find useful.

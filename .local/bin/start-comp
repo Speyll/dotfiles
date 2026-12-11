@@ -41,10 +41,20 @@ export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 export GTK_USE_PORTAL=1
 export NO_AT_BRIDGE=1
 
-export XCURSOR_THEME="Kaela-Kovalskia-v2"
-export XCURSOR_SIZE=24
-export XKB_DEFAULT_LAYOUT="us,fr"
-export XKB_DEFAULT_OPTIONS="grp:rctrl_rshift_toggle"
+# Session settings (compositor-agnostic). Same file the autostart scripts and
+# the `speshell-settings` UI use, so cursors/keys are defined exactly once.
+. "${XDG_CONFIG_HOME:-$HOME/.config}/session.env" 2>/dev/null || true
+
+: "${CURSOR:=Kaela-Kovalskia-v2}"
+: "${CURSOR_SIZE:=24}"
+: "${XKB_LAYOUT:=us,fr}"
+# Not ":=": an intentionally empty options string must stay empty.
+XKB_OPTIONS=${XKB_OPTIONS-grp:rctrl_rshift_toggle}
+
+export XCURSOR_THEME="$CURSOR"
+export XCURSOR_SIZE="$CURSOR_SIZE"
+export XKB_DEFAULT_LAYOUT="$XKB_LAYOUT"
+export XKB_DEFAULT_OPTIONS="$XKB_OPTIONS"
 
 XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share"
 # Nix profile entries (.desktop files, portals, icons) are otherwise invisible

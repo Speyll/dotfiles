@@ -1,8 +1,12 @@
 #!/bin/sh
 
-# Source the configuration cleanly
-CONFIG="$HOME/.config/autostart.env"
+# Source the session settings (shared with start-comp and `speshell-settings`)
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/session.env"
 [ -f "$CONFIG" ] && . "$CONFIG" || exit 1
+
+LOG="${LOG:-${XDG_CACHE_HOME:-$HOME/.cache}/autostart.log}"
+export LOG
+mkdir -p "${LOG%/*}" 2>/dev/null
 
 exec >> "$LOG" 2>&1
 echo "=== Autostart: $(date) ==="
