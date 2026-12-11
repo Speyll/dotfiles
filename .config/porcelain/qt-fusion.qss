@@ -16,22 +16,9 @@ QLineEdit {
     background-color: palette(base);
     border: 1px solid palette(light);
     border-radius: 4px;
-    selection-background-color: palette(highlight);
-    selection-color: palette(highlighted-text);
 }
 QLineEdit:focus {
     border-color: palette(highlight);
-}
-
-QProgressBar {
-    background-color: palette(base);
-    border: 1px solid palette(light);
-    border-radius: 4px;
-    text-align: center;
-}
-QProgressBar::chunk {
-    background-color: palette(highlight);
-    border-radius: 3px;
 }
 
 QScrollBar {
@@ -42,8 +29,11 @@ QScrollBar::handle {
     background: palette(mid);
     border-radius: 4px;
 }
-QScrollBar::handle:hover, QScrollBar::handle:pressed {
-    background: palette(highlight);
+QScrollBar::handle:hover {
+    background: palette(midlight);
+}
+QScrollBar::handle:pressed {
+    background: palette(light);
 }
 QScrollBar::add-line, QScrollBar::sub-line {
     background: palette(window);
@@ -54,4 +44,11 @@ QScrollBar::add-page, QScrollBar::sub-page {
 }
 QScrollBar:disabled {
     background: palette(window);
+}
+
+/* Fusion draws the tooltip frame near-white; use the elevated fill and a surface-step border. */
+QToolTip {
+  color: palette(text);
+  background-color: palette(light);
+  border: 1px solid palette(mid);
 }

@@ -21,5 +21,9 @@
 @define-color porcelain_pink #cd9fbd;
 
 @define-color porcelain_accent @porcelain_cyan;
-@define-color porcelain_selection_bg @porcelain_cyan;
-@define-color porcelain_selection_fg @porcelain_bg;
+
+/* Selection pair used by apps (legacy theme_selected_*). Deep enough that a
+   light foreground stays legible when an app blends the selection background
+   into the window background (e.g. at 25-50% in :backdrop). */
+@define-color porcelain_selection_bg #356d73;
+@define-color porcelain_selection_fg @porcelain_fg;

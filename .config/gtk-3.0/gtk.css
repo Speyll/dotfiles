@@ -6,21 +6,51 @@
 window                                   { background-color: @porcelain_bg; }
 dialog, messagedialog                    { background-color: @porcelain_surface; }
 headerbar                                { background-image: none; background-color: @porcelain_surface; }
+headerbar:backdrop                       { background-color: @porcelain_bg; }
 entry, textview text                     { background-color: @porcelain_surface; }
 popover, menu                            { background-color: @porcelain_elevated; }
+notebook > header                        { background-color: @porcelain_bg; }
 notebook tab                             { background-image: none; background-color: @porcelain_elevated; }
 notebook tab:checked                     { background-image: none; background-color: @porcelain_surface; color: @porcelain_fg; }
 scrollbar slider                         { background-color: @porcelain_elevated; }
+scrollbar slider:hover                   { background-color: shade(@porcelain_elevated, 1.35); }
+scrollbar slider:hover:active            { background-color: shade(@porcelain_elevated, 1.7); }
+scrollbar slider:backdrop                { background-color: @porcelain_surface; }
+scrollbar slider:disabled                { background-color: transparent; }
 treeview.view                            { background-color: @porcelain_surface; }
 .sidebar                                 { background-color: @porcelain_bg; }
 
-notebook > header > tabs > tab:checked   { box-shadow: inset 0 -2px @porcelain_cyan; }
+notebook > header.top > tabs > tab:checked    { box-shadow: inset 0 -4px @porcelain_cyan; }
+notebook > header.bottom > tabs > tab:checked { box-shadow: inset 0 4px @porcelain_cyan; }
+notebook > header.left > tabs > tab:checked   { box-shadow: inset -4px 0 @porcelain_cyan; }
+notebook > header.right > tabs > tab:checked  { box-shadow: inset 4px 0 @porcelain_cyan; }
+toolbar:not(.osd)                        { background-color: @porcelain_surface; }
 headerbar button:checked                 { background-image: none; background-color: @porcelain_elevated; color: @porcelain_fg; }
+/* Stock Adwaita paints checked toggles near-black; keep them on the elevated step.
+   Accent buttons below are more specific and still win. */
+button:checked, toolbutton:checked > button { background-image: none; background-color: @porcelain_elevated; color: @porcelain_fg; }
+button:checked:disabled, toolbutton:checked:disabled > button { background-image: none; background-color: @porcelain_elevated; color: @porcelain_muted; }
 
 button.suggested-action                  { background-image: none; background-color: @porcelain_cyan; border-color: @porcelain_cyan; color: @porcelain_bg; }
+button.suggested-action:hover            { background-image: none; background-color: shade(@porcelain_cyan, 1.08); border-color: shade(@porcelain_cyan, 1.08); }
+button.suggested-action:active,
+button.suggested-action:checked          { background-image: none; background-color: shade(@porcelain_cyan, 0.92); border-color: shade(@porcelain_cyan, 0.92); }
+button.suggested-action:disabled         { background-image: none; background-color: @porcelain_elevated; border-color: @porcelain_elevated; color: @porcelain_muted; }
+
 switch:checked                           { background-image: none; background-color: @porcelain_cyan; border-color: @porcelain_cyan; }
+switch:checked:hover                     { background-image: none; background-color: shade(@porcelain_cyan, 1.06); border-color: shade(@porcelain_cyan, 1.06); }
+switch:checked:active                    { background-image: none; background-color: shade(@porcelain_cyan, 0.92); border-color: shade(@porcelain_cyan, 0.92); }
+switch:checked:disabled                  { background-image: none; background-color: @porcelain_elevated; border-color: @porcelain_elevated; }
+
 check:checked, radio:checked,
 check:indeterminate                      { background-image: none; background-color: @porcelain_cyan; border-color: @porcelain_cyan; color: @porcelain_bg; }
+check:checked:hover, radio:checked:hover,
+check:indeterminate:hover                { background-image: none; background-color: shade(@porcelain_cyan, 1.06); border-color: shade(@porcelain_cyan, 1.06); }
+check:checked:active, radio:checked:active,
+check:indeterminate:active               { background-image: none; background-color: shade(@porcelain_cyan, 0.92); border-color: shade(@porcelain_cyan, 0.92); }
+check:checked:disabled, radio:checked:disabled,
+check:indeterminate:disabled             { background-image: none; background-color: @porcelain_elevated; border-color: @porcelain_elevated; color: @porcelain_muted; }
+
 scale highlight                          { background-image: none; background-color: @porcelain_cyan; }
 progressbar progress                     { background-image: none; background-color: @porcelain_cyan; }
 
@@ -30,18 +60,67 @@ levelbar block.low                       { background-color: @porcelain_butter; 
 levelbar block.full                      { background-color: @porcelain_sage; border-color: @porcelain_sage; }
 
 button.destructive-action                { background-image: none; background-color: @porcelain_rose; border-color: @porcelain_rose; color: @porcelain_bg; }
+button.destructive-action:hover          { background-image: none; background-color: shade(@porcelain_rose, 1.06); border-color: shade(@porcelain_rose, 1.06); }
+button.destructive-action:active,
+button.destructive-action:checked        { background-image: none; background-color: shade(@porcelain_rose, 0.92); border-color: shade(@porcelain_rose, 0.92); }
 button.destructive-action:disabled       { background-image: none; background-color: @porcelain_elevated; border-color: @porcelain_elevated; color: @porcelain_muted; }
 
-entry:focus                              { border-color: @porcelain_cyan; }
-entry.error, entry.error:focus           { border-color: @porcelain_rose; }
+entry:focus, spinbutton:focus:not(.vertical) { border-color: @porcelain_cyan; box-shadow: inset 0 0 0 1px @porcelain_cyan; }
+entry.error, spinbutton.error:not(.vertical) { color: @porcelain_rose; }
+entry.error:focus, spinbutton.error:focus:not(.vertical) { border-color: @porcelain_rose; box-shadow: inset 0 0 0 1px @porcelain_rose; }
+entry.error selection, spinbutton.error:not(.vertical) selection { background-color: @porcelain_rose; color: @porcelain_bg; }
 
-menuitem:hover, menuitem:selected        { background-color: @porcelain_cyan; color: @porcelain_bg; }
-list row:selected                        { background-color: @porcelain_cyan; color: @porcelain_bg; }
-treeview.view:selected                   { background-color: @porcelain_cyan; color: @porcelain_bg; }
-entry selection                          { background-color: @porcelain_cyan; color: @porcelain_bg; }
+menuitem:hover, menuitem:selected        { background-color: @porcelain_selection_bg; color: @porcelain_selection_fg; }
+menubar > menuitem:hover,
+menubar > menuitem:selected              { background-color: transparent; box-shadow: inset 0 -3px @porcelain_cyan; color: @porcelain_fg; }
+list row:selected                        { background-color: @porcelain_selection_bg; color: @porcelain_selection_fg; }
+treeview.view:selected                   { background-color: @porcelain_selection_bg; color: @porcelain_selection_fg; }
+entry selection                          { background-color: @porcelain_selection_bg; color: @porcelain_selection_fg; }
+selection,
+label selection,
+textview text selection,
+.view text selection,
+.view:selected,
+iconview:selected,
+flowboxchild:selected,
+calendar:selected                        { background-color: @porcelain_selection_bg; color: @porcelain_selection_fg; }
 
-*:link                                   { color: @porcelain_cyan; }
+/* In a backdrop (window-unfocused) state, selection stays subtle grey rather
+   than the accent; matches Adwaita's theme_unfocused_selected_* convention. */
+list row:selected:backdrop,
+treeview.view:selected:backdrop,
+entry selection:backdrop,
+selection:backdrop,
+label selection:backdrop,
+textview text selection:backdrop,
+.view text selection:backdrop,
+.view:selected:backdrop,
+iconview:selected:backdrop,
+flowboxchild:selected:backdrop,
+calendar:selected:backdrop               { background-color: @porcelain_elevated; color: @porcelain_fg; }
+
+/* Disabled selection keeps the muted insensitive treatment, not the accent. */
+list row:selected:disabled,
+treeview.view:selected:disabled,
+entry selection:disabled,
+selection:disabled,
+label selection:disabled,
+textview text selection:disabled,
+.view text selection:disabled,
+.view:selected:disabled,
+iconview:selected:disabled,
+flowboxchild:selected:disabled,
+calendar:selected:disabled               { background-color: @porcelain_elevated; color: @porcelain_muted; }
+
+button:link > label, *:link              { color: @porcelain_cyan; }
+button:visited > label, *:visited        { color: @link_visited_color; }
 button.link                              { color: @porcelain_cyan; }
-infobar.info, infobar.question           { background-color: @porcelain_elevated; color: @porcelain_fg; }
-infobar.warning                          { background-color: @porcelain_butter; color: @porcelain_bg; }
-infobar.error                            { background-color: @porcelain_rose; color: @porcelain_bg; }
+/* Stock Adwaita paints infobars on infobar > revealer > box, not on infobar itself. */
+infobar.info > revealer > box,
+infobar.question > revealer > box        { background-color: @porcelain_elevated; border-color: @porcelain_elevated; }
+infobar.info > revealer > box label,
+infobar.question > revealer > box label  { color: @porcelain_fg; }
+infobar.warning > revealer > box         { background-color: @porcelain_butter; border-color: @porcelain_butter; }
+infobar.error > revealer > box           { background-color: @porcelain_rose; border-color: @porcelain_rose; }
+infobar.warning > revealer > box label,
+infobar.error > revealer > box label     { color: @porcelain_bg; }

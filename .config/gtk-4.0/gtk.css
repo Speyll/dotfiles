@@ -21,7 +21,7 @@ window {
   --card-fg-color: @porcelain_fg;
   --card-shade-color: @porcelain_elevated;
 
-  --dialog-bg-color: @porcelain_bg;
+  --dialog-bg-color: @porcelain_surface;
   --dialog-fg-color: @porcelain_fg;
 
   --popover-bg-color: @porcelain_elevated;
@@ -67,49 +67,166 @@ window {
   --thumbnail-fg-color: @porcelain_fg;
   --border-color: @porcelain_elevated;
   --scrollbar-outline-color: @porcelain_elevated;
-  --slider-border-color: @porcelain_elevated;
+  /* Private libadwaita property (three dashes); used by scale > trough > slider. */
+  ---slider-border-color: @porcelain_elevated;
 
   --active-toggle-bg-color: @porcelain_cyan;
   --active-toggle-fg-color: @porcelain_bg;
 }
 
-/* Targeted accent fixes for plain GTK4 widgets and remaining Adwaita internals. */
-button.suggested-action {
+/* Plain GTK4 uses GTK's built-in Adwaita, which hardcodes most of its palette
+   instead of reading the custom properties above. Mirror the GTK3 colour rules
+   so both stacks render the same way; Libadwaita resolves the same values, so
+   Adw applications are unaffected. */
+window.background {
+  background-color: var(--window-bg-color, @porcelain_bg);
+  color: var(--window-fg-color, @porcelain_fg);
+}
+headerbar {
+  background-color: var(--headerbar-bg-color, @porcelain_surface);
+  background-image: none;
+}
+headerbar:backdrop {
+  background-color: var(--headerbar-backdrop-color, @porcelain_bg);
+}
+popover > contents,
+popover.background > contents {
+  background-color: var(--popover-bg-color, @porcelain_elevated);
+  color: var(--popover-fg-color, @porcelain_fg);
+}
+popover > arrow,
+popover.background > arrow {
+  background-color: var(--popover-bg-color, @porcelain_elevated);
+}
+
+/* Accent controls. Adwaita paints these with background-image gradients, so
+   clear the image as well as setting the colour. */
+button.suggested-action,
+button.suggested-action:hover,
+button.suggested-action:active,
+button.suggested-action:checked {
   background-image: none;
   background-color: @porcelain_cyan;
   border-color: @porcelain_cyan;
   color: @porcelain_bg;
 }
+button.suggested-action:hover {
+  background-color: color-mix(in srgb, @porcelain_cyan 90%, @porcelain_bg);
+  border-color: color-mix(in srgb, @porcelain_cyan 90%, @porcelain_bg);
+}
+button.suggested-action:active,
+button.suggested-action:checked {
+  background-color: color-mix(in srgb, @porcelain_cyan 82%, @porcelain_bg);
+  border-color: color-mix(in srgb, @porcelain_cyan 82%, @porcelain_bg);
+}
+button.suggested-action:disabled {
+  background-image: none;
+  background-color: @porcelain_elevated;
+  border-color: @porcelain_elevated;
+  color: @porcelain_muted;
+}
+
 switch:checked {
-  background-image: none;
   background-color: @porcelain_cyan;
   border-color: @porcelain_cyan;
 }
-check:checked, radio:checked {
+switch:checked:hover {
+  background-color: color-mix(in srgb, @porcelain_cyan 90%, @porcelain_bg);
+  border-color: color-mix(in srgb, @porcelain_cyan 90%, @porcelain_bg);
+}
+switch:checked:active {
+  background-color: color-mix(in srgb, @porcelain_cyan 82%, @porcelain_bg);
+  border-color: color-mix(in srgb, @porcelain_cyan 82%, @porcelain_bg);
+}
+switch:checked:disabled {
+  background-color: @porcelain_elevated;
+  border-color: @porcelain_elevated;
+}
+/* GTK4's dark Adwaita uses a dark switch handle; Porcelain uses a light one,
+   matching the GTK3 and Libadwaita switch rendering. */
+switch > slider {
+  background-image: none;
+  background-color: @porcelain_bright;
+  border-color: @porcelain_elevated;
+}
+switch:hover > slider {
+  background-image: none;
+  background-color: @porcelain_brightest;
+  border-color: @porcelain_elevated;
+}
+switch:checked > slider {
+  border-color: @porcelain_elevated;
+}
+switch:disabled > slider {
+  background-image: none;
+  background-color: @porcelain_surface;
+  border-color: @porcelain_elevated;
+}
+
+check:checked, radio:checked,
+check:indeterminate {
   background-image: none;
   background-color: @porcelain_cyan;
   border-color: @porcelain_cyan;
   color: @porcelain_bg;
 }
-progressbar progress {
+check:checked:hover, radio:checked:hover,
+check:indeterminate:hover {
   background-image: none;
+  background-color: color-mix(in srgb, @porcelain_cyan 90%, @porcelain_bg);
+  border-color: color-mix(in srgb, @porcelain_cyan 90%, @porcelain_bg);
+}
+check:checked:active, radio:checked:active,
+check:indeterminate:active {
+  background-image: none;
+  background-color: color-mix(in srgb, @porcelain_cyan 82%, @porcelain_bg);
+  border-color: color-mix(in srgb, @porcelain_cyan 82%, @porcelain_bg);
+}
+check:checked:disabled, radio:checked:disabled,
+check:indeterminate:disabled {
+  background-image: none;
+  background-color: @porcelain_elevated;
+  border-color: @porcelain_elevated;
+  color: @porcelain_muted;
+}
+
+progressbar progress {
   background-color: @porcelain_cyan;
   border-color: @porcelain_cyan;
 }
 scale highlight {
-  background-image: none;
   background-color: @porcelain_cyan;
   border-color: @porcelain_cyan;
 }
+levelbar block.filled { background-color: @porcelain_cyan; border-color: @porcelain_cyan; }
+levelbar block.high,
+levelbar block.full   { background-color: @porcelain_sage;   border-color: @porcelain_sage; }
+levelbar block.low    { background-color: @porcelain_butter; border-color: @porcelain_butter; }
 
-/* Plain GTK4 compatibility only; Libadwaita surfaces use custom properties. */
-entry { background-color: @porcelain_surface; }
+/* Stock error entries are #cc0000 text. */
+entry.error, spinbutton.error { color: @porcelain_rose; }
+entry.error:focus-within, spinbutton.error:focus-within { border-color: @porcelain_rose; }
 
-button.destructive-action {
+/* Plain-GTK views: stock #2d2d2d -> surface. Libadwaita's view colour is the same value. */
+.view, iconview { background-color: @porcelain_surface; }
+
+button.destructive-action,
+button.destructive-action:hover,
+button.destructive-action:active,
+button.destructive-action:checked {
   background-image: none;
   background-color: @porcelain_rose;
   border-color: @porcelain_rose;
   color: @porcelain_bg;
+}
+button.destructive-action:hover {
+  background-color: color-mix(in srgb, @porcelain_rose 90%, @porcelain_bg);
+  border-color: color-mix(in srgb, @porcelain_rose 90%, @porcelain_bg);
+}
+button.destructive-action:active,
+button.destructive-action:checked {
+  background-color: color-mix(in srgb, @porcelain_rose 82%, @porcelain_bg);
+  border-color: color-mix(in srgb, @porcelain_rose 82%, @porcelain_bg);
 }
 button.destructive-action:disabled {
   background-image: none;
@@ -118,8 +235,108 @@ button.destructive-action:disabled {
   color: @porcelain_muted;
 }
 
-list row:selected     { background-color: @porcelain_cyan; color: @porcelain_bg; }
-listview row:selected { background-color: @porcelain_cyan; color: @porcelain_bg; }
-listview row:hover    { background-color: @porcelain_elevated; }
+/* Notebook tabs and the four position-aware indicators, as in GTK3. */
+notebook > header { background-color: @porcelain_bg; }
+notebook > stack:not(:only-child) { background-color: @porcelain_surface; }
+notebook > header > tabs > tab {
+  background-image: none;
+  background-color: @porcelain_elevated;
+}
+notebook > header > tabs > tab:hover {
+  background-image: none;
+  background-color: color-mix(in srgb, @porcelain_elevated 82%, @porcelain_fg);
+}
+notebook > header > tabs > tab:checked {
+  background-image: none;
+  background-color: @porcelain_surface;
+  color: @porcelain_fg;
+}
+notebook > header.top > tabs > tab:checked    { box-shadow: inset 0 -4px @porcelain_cyan; }
+notebook > header.bottom > tabs > tab:checked { box-shadow: inset 0 4px @porcelain_cyan; }
+notebook > header.left > tabs > tab:checked   { box-shadow: inset -4px 0 @porcelain_cyan; }
+notebook > header.right > tabs > tab:checked  { box-shadow: inset 4px 0 @porcelain_cyan; }
+
+scrollbar > range > trough > slider         { background-color: @porcelain_elevated; }
+scrollbar > range > trough > slider:hover   { background-color: color-mix(in srgb, @porcelain_elevated 80%, @porcelain_fg); }
+scrollbar > range > trough > slider:hover:active { background-color: color-mix(in srgb, @porcelain_elevated 62%, @porcelain_fg); }
+scrollbar > range > trough > slider:backdrop { background-color: @porcelain_surface; }
+scrollbar > range > trough > slider:disabled { background-color: transparent; }
+
+treeview.view:selected,
+.view:selected,
+iconview:selected {
+  background-color: @porcelain_selection_bg;
+  color: @porcelain_selection_fg;
+}
+treeview.view:selected:backdrop,
+.view:selected:backdrop,
+iconview:selected:backdrop {
+  background-color: @porcelain_elevated;
+  color: @porcelain_fg;
+}
+treeview.view:selected:disabled,
+.view:selected:disabled,
+iconview:selected:disabled {
+  background-color: @porcelain_elevated;
+  color: @porcelain_muted;
+}
+
+entry > text > selection:focus-within,
+spinbutton > text > selection:focus-within,
+textview > text > selection:focus-within {
+  background-color: @porcelain_selection_bg;
+  color: @porcelain_selection_fg;
+}
+entry > text > selection,
+spinbutton > text > selection,
+textview > text > selection {
+  background-color: @porcelain_elevated;
+  color: @porcelain_fg;
+}
+
+modelbutton:hover,
+modelbutton:selected {
+  background-color: @porcelain_selection_bg;
+  color: @porcelain_selection_fg;
+}
+
+list row:selected     { background-color: @porcelain_selection_bg; color: @porcelain_selection_fg; }
+listview row:selected { background-color: @porcelain_selection_bg; color: @porcelain_selection_fg; }
+
+/* Libadwaita paints selected FlowBox/GridView children as a 25% accent tint,
+   which is unreadable with a dark accent foreground. Use the opaque selection
+   pair instead. */
+flowbox > flowboxchild:selected,
+gridview > child:selected {
+  background-color: @porcelain_selection_bg;
+  color: @porcelain_selection_fg;
+}
+flowbox > flowboxchild:selected:backdrop,
+gridview > child:selected:backdrop {
+  background-color: @porcelain_elevated;
+  color: @porcelain_fg;
+}
+flowbox > flowboxchild:selected:disabled,
+gridview > child:selected:disabled {
+  background-color: @porcelain_elevated;
+  color: @porcelain_muted;
+}
+
+/* Keep hover feedback without letting a hover rule replace the selection. */
+listview row:hover:not(:selected) { background-color: @porcelain_elevated; }
+
+/* Backdrop (window-unfocused) selection stays subtle grey, not accent. */
+list row:selected:backdrop,
+listview row:selected:backdrop {
+  background-color: @porcelain_elevated;
+  color: @porcelain_fg;
+}
+
+/* Disabled selection keeps the muted insensitive treatment, not the accent. */
+list row:selected:disabled,
+listview row:selected:disabled {
+  background-color: @porcelain_elevated;
+  color: @porcelain_muted;
+}
 
 *:link { color: @porcelain_cyan; }

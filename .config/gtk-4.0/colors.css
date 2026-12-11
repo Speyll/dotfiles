@@ -5,8 +5,9 @@
 @define-color theme_fg_color @porcelain_fg;
 @define-color theme_base_color @porcelain_surface;
 @define-color theme_text_color @porcelain_fg;
-@define-color theme_selected_bg_color @porcelain_cyan;
-@define-color theme_selected_fg_color @porcelain_bg;
+/* Legacy app-facing pair; robust when composited into a dark background. */
+@define-color theme_selected_bg_color @porcelain_selection_bg;
+@define-color theme_selected_fg_color @porcelain_selection_fg;
 
 @define-color theme_unfocused_bg_color @porcelain_bg;
 @define-color theme_unfocused_fg_color @porcelain_secondary;
@@ -39,7 +40,7 @@
 @define-color card_bg_color @porcelain_surface;
 @define-color card_fg_color @porcelain_fg;
 @define-color card_shade_color @porcelain_elevated;
-@define-color dialog_bg_color @porcelain_bg;
+@define-color dialog_bg_color @porcelain_surface;
 @define-color dialog_fg_color @porcelain_fg;
 @define-color popover_bg_color @porcelain_elevated;
 @define-color popover_fg_color @porcelain_fg;
