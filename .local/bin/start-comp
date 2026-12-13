@@ -16,7 +16,7 @@ fi
 # --- Dynamically set XDG_CURRENT_DESKTOP based on the compositor ---
 case "$COMPOSITOR" in
     *niri*)     XDG_CURRENT_DESKTOP="niri" ;;
-    *hyprland*) XDG_CURRENT_DESKTOP="Hyprland" ;;
+    *[Hh]yprland*) XDG_CURRENT_DESKTOP="Hyprland" ;;
     *sway*)     XDG_CURRENT_DESKTOP="sway" ;;
     *)          XDG_CURRENT_DESKTOP="${COMPOSITOR%-session}" ;;
 esac
@@ -44,6 +44,9 @@ export NO_AT_BRIDGE=1
 # Session settings (compositor-agnostic). Same file the autostart scripts and
 # the `speshell-settings` UI use, so cursors/keys are defined exactly once.
 . "${XDG_CONFIG_HOME:-$HOME/.config}/session.env" 2>/dev/null || true
+# Machine-local overrides win over session.env (not tracked in git).
+LOCAL_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/session.local.env"
+[ -f "$LOCAL_ENV" ] && . "$LOCAL_ENV"
 
 : "${CURSOR:=Kaela-Kovalskia-v2}"
 : "${CURSOR_SIZE:=24}"
@@ -62,8 +65,26 @@ XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports
 export XDG_DATA_DIRS
 
 # --- Push Static Environment to Systemd & D-Bus BEFORE starting compositor ---
-dbus-update-activation-environment --systemd XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
-systemctl --user import-environment XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+# Guarded: non-systemd sessions (Void, FreeBSD) skip the systemd parts but
+# still update the D-Bus activation environment, which portals rely on.
+if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+    if [ -d /run/systemd/system ]; then
+        dbus-update-activation-environment --systemd XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+        command -v systemctl >/dev/null 2>&1 &&
+            systemctl --user import-environment XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+    else
+        dbus-update-activation-environment XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+    fi
+fi
 
 # --- Launch Compositor ---
+# Regenerate compositor adapters (e.g. niri/session.kdl) from session.env so
+# hand-edits to session.env never leave a stale generated file behind.
+# Non-fatal: a failed sync must never prevent the session from starting.
+SETTINGS_BIN=$(command -v speshell-settings 2>/dev/null || true)
+[ -n "$SETTINGS_BIN" ] || SETTINGS_BIN="$HOME/.local/bin/speshell-settings"
+if [ -x "$SETTINGS_BIN" ]; then
+    "$SETTINGS_BIN" --sync >/dev/null 2>&1 || true
+fi
+unset SETTINGS_BIN
 exec "$COMPOSITOR"

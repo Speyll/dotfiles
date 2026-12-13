@@ -2,6 +2,8 @@
 
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/session.env"
 [ -f "$CONFIG" ] && . "$CONFIG"
+LOCAL_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/session.local.env"
+[ -f "$LOCAL_ENV" ] && . "$LOCAL_ENV"
 
 # --- Local sources -------------------------------------------------------
 # Defaults, not settings: override from the environment if needed, but keep
@@ -64,6 +66,16 @@ _t() {
     fi
 }
 
+# setsid where available (so closing the terminal does not SIGHUP the
+# wallpaper); plain execution otherwise (e.g. FreeBSD without util-linux).
+_run_detached() {
+    if command -v setsid >/dev/null 2>&1; then
+        setsid "$@"
+    else
+        "$@"
+    fi
+}
+
 # --- Monitor orientation detection ---
 get_orient() {
     _out=""
@@ -80,20 +92,14 @@ get_orient() {
                 }
                 return 0
             }
-            function emit() {
+            function emitraw() {
                 if (name == "") return
-                if (logical_w > 0 && logical_h > 0) {
-                    is_portrait = (logical_w < logical_h)
-                } else if (mode_w > 0 && mode_h > 0) {
-                    is_portrait = (mode_w < mode_h)
-                    if (rotated) is_portrait = !is_portrait
-                } else {
-                    is_portrait = rotated
-                }
-                print name ":" (is_portrait ? "portrait" : "landscape")
+                w = logical_w; h = logical_h; r = 0
+                if (w == 0 || h == 0) { w = mode_w; h = mode_h; r = rotated }
+                print name ":" w ":" h ":" (r ? 1 : 0)
             }
             /^Output "/ {
-                emit()
+                emitraw()
                 name = $0
                 if (match(name, /\([^()]+\)[[:space:]]*$/)) {
                     name = substr(name, RSTART + 1, RLENGTH - 2)
@@ -111,7 +117,7 @@ get_orient() {
                 transform = tolower($0)
                 rotated = (transform ~ /(90|270)/)
             }
-            END { emit() }
+            END { emitraw() }
         ')
     fi
 
@@ -127,14 +133,12 @@ get_orient() {
                 }
                 return 0
             }
-            function emit() {
+            function emitraw() {
                 if (name == "") return
-                is_portrait = (mode_w > 0 && mode_h > 0) ? (mode_w < mode_h) : 0
-                if (rotated) is_portrait = !is_portrait
-                print name ":" (is_portrait ? "portrait" : "landscape")
+                print name ":" mode_w ":" mode_h ":" (rotated ? 1 : 0)
             }
             /^[^[:space:]]/ {
-                emit()
+                emitraw()
                 name = $1
                 sub(/:$/, "", name)
                 mode_w = mode_h = 0
@@ -145,12 +149,23 @@ get_orient() {
                 transform = tolower($0)
                 rotated = (transform ~ /(90|270)/)
             }
-            END { emit() }
+            END { emitraw() }
         ')
     fi
 
     if [ -n "$_out" ]; then
-        printf '%s\n' "$_out"
+        # Adapters above emit normalized "name:width:height:rotated" records;
+        # this one converter turns them into "name:orientation" lines. The
+        # niri adapter only sets the rotated flag when it fell back to mode
+        # dimensions (logical sizes already account for rotation).
+        printf '%s\n' "$_out" | awk -F: '
+            {
+                name = $1; w = $2 + 0; h = $3 + 0; rot = $4 + 0
+                if (name == "") next
+                is_portrait = (w > 0 && h > 0) ? (h > w) : 0
+                if (rot) is_portrait = !is_portrait
+                print name ":" (is_portrait ? "portrait" : "landscape")
+            }'
     else
         log "WARNING: could not detect output orientation; defaulting to landscape"
         printf '%s\n' '*:landscape'
@@ -307,7 +322,12 @@ apply_swaybg() {
         esac
 
         [ -s "$image" ] || continue
-        setsid swaybg -o "$output" -i "$image" -m fill >> "$LOG_TARGET" 2>&1 &
+        if [ "$output" = '*' ]; then
+            # Orientation detection unavailable: swaybg without -o covers all outputs.
+            _run_detached swaybg -i "$image" -m fill >> "$LOG_TARGET" 2>&1 &
+        else
+            _run_detached swaybg -o "$output" -i "$image" -m fill >> "$LOG_TARGET" 2>&1 &
+        fi
     done
 }
 
@@ -367,10 +387,10 @@ apply_mixed_wallpapers() {
 
         if [ -s "$chosen_video" ] && command -v mpvpaper >/dev/null 2>&1; then
             log "$output ($orientation): applying animated wallpaper $chosen_video"
-            setsid mpvpaper -p -a MAX -o "$MPV_OPTIONS" "$output" "$chosen_video" >> "$LOG_TARGET" 2>&1 &
+            _run_detached mpvpaper -p -a MAX -o "$MPV_OPTIONS" "$output" "$chosen_video" >> "$LOG_TARGET" 2>&1 &
         elif [ -s "$chosen_image" ] && command -v swaybg >/dev/null 2>&1; then
             log "$output ($orientation): applying still wallpaper $chosen_image"
-            setsid swaybg -o "$output" -i "$chosen_image" -m fill >> "$LOG_TARGET" 2>&1 &
+            _run_detached swaybg -o "$output" -i "$chosen_image" -m fill >> "$LOG_TARGET" 2>&1 &
         else
             log "$output ($orientation): no usable wallpaper; leaving unchanged"
         fi

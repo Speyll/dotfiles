@@ -3,6 +3,8 @@
 # Source the session settings (shared with start-comp and `speshell-settings`)
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/session.env"
 [ -f "$CONFIG" ] && . "$CONFIG" || exit 1
+LOCAL_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/session.local.env"
+[ -f "$LOCAL_ENV" ] && . "$LOCAL_ENV"
 
 LOG="${LOG:-${XDG_CACHE_HOME:-$HOME/.cache}/autostart.log}"
 export LOG
@@ -35,7 +37,7 @@ if have dbus-update-activation-environment; then
 fi
 
 # 3. Clean Previous Session Daemons
-killall -q mpvpaper swaybg fnott wlsunset cliphist waybar mako hypridle openrgb sunshine lxqt-policykit-agent
+killall -q mpvpaper swaybg fnott wlsunset cliphist waybar hypridle openrgb lxqt-policykit-agent
 sleep 0.5
 
 # 4. Secret Service (gnome-keyring)
