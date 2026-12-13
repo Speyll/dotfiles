@@ -1,0 +1,7 @@
+@import url("style-base.css");
+
+/* Flat against the top screen edge, rounded inner (bottom) corners. */
+.modules-center {
+    border-radius: 0 0 10px 10px;
+    padding: 2px 10px;
+}

@@ -1,6 +1,6 @@
 {
     "layer": "background",
-    "position": "top",
+    "position": "bottom",
     "height": 26,
     "exclusive": false,
     "reload_style_on_change": true,

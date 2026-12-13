@@ -1,3 +1,4 @@
+// Inactive alternative shell. Enable by uncommenting include "noctalia.kdl" in config.kdl.
 spawn-at-startup "noctalia"
 
 // Floating Noctalia settings window.

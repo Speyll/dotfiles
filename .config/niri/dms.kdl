@@ -1,3 +1,4 @@
+// Inactive alternative shell. Enable by uncommenting include "dms.kdl" in config.kdl.
 spawn-at-startup "dms" "run"
 
 binds {
