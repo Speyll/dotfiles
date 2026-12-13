@@ -1,6 +1,7 @@
 return {
     'ojroques/nvim-hardline',
     config = function()
+        local palette = require('speyll.palette')
         require('hardline').setup {
             bufferline = false,  -- disable bufferline
             bufferline_settings = {
@@ -9,17 +10,17 @@ return {
             },
             theme = 'custom',
             custom_theme = {
-                text = {gui = "#222329", cterm = "235", cterm16 = "0"},
-                normal = {gui = "#9abce3", cterm = "110", cterm16 = "6"},
-                insert = {gui = "#9ac8a8", cterm = "108", cterm16 = "2"},
-                replace = {gui = "#e3c77f", cterm = "180", cterm16 = "3"},
+                text = {gui = palette.bg, cterm = "235", cterm16 = "0"},
+                normal = {gui = palette.blue, cterm = "110", cterm16 = "6"},
+                insert = {gui = palette.sage, cterm = "108", cterm16 = "2"},
+                replace = {gui = palette.butter, cterm = "180", cterm16 = "3"},
                 inactive_comment = {gui = "NONE", cterm = "NONE", cterm16 = "NONE"},
                 inactive_cursor = {gui = "NONE", cterm = "NONE", cterm16 = "NONE"},
                 inactive_menu = {gui = "NONE", cterm = "NONE", cterm16 = "NONE"},
-                visual = {gui = "#88c9ce", cterm = "116", cterm16 = "6"},
-                command = {gui = "#bba8e3", cterm = "140", cterm16 = "5"},
-                alt_text = {gui = "#e8e8ee", cterm = "255", cterm16 = "7"},
-                warning = {gui = "#e39aaa", cterm = "174", cterm16 = "1"},
+                visual = {gui = palette.cyan, cterm = "116", cterm16 = "6"},
+                command = {gui = palette.lavender, cterm = "140", cterm16 = "5"},
+                alt_text = {gui = palette.fg, cterm = "255", cterm16 = "7"},
+                warning = {gui = palette.rose, cterm = "174", cterm16 = "1"},
             },
             sections = {         -- define sections
                 {class = 'mode', item = require('hardline.parts.mode').get_item},

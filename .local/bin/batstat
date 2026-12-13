@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
+# Linux-only: reads /sys/class/power_supply (no sysfs on FreeBSD).
 
-BAT="/sys/class/power_supply/BAT0"
-[[ -d "$BAT" ]] || BAT="/sys/class/power_supply/BAT1"
+# First battery under /sys (same discovery as sysstatus: glob, no ls).
+BAT=""
+for _bat in /sys/class/power_supply/BAT*; do
+    [ -d "$_bat" ] && { BAT="$_bat"; break; }
+done
+unset _bat
+[ -n "$BAT" ] || { echo "batstat: no battery found under /sys/class/power_supply" >&2; exit 1; }
 
 STATUS=$(cat "$BAT/status")
 CAPACITY=$(cat "$BAT/capacity")

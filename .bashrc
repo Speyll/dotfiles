@@ -20,9 +20,29 @@ _sync_history() {
 }
 
 # PROMPT & GIT
+# Read .git/HEAD directly (walking up to the repo root) so the common case
+# needs no git process per prompt (the prompt's command substitution still
+# forks a subshell). Falls back to git(1) for linked worktrees and
+# submodules, where .git is a file pointing at the real git dir.
 _git_branch() {
-    local branch
-    branch=$(git branch --show-current 2>/dev/null)
+    local branch ref dir
+    dir=$PWD
+    while [[ ! -e $dir/.git ]]; do
+        [[ $dir == / ]] && break
+        dir=${dir%/*}
+        [[ -n $dir ]] || dir=/
+    done
+    if [[ -d $dir/.git ]]; then
+        IFS= read -r ref < "$dir/.git/HEAD" 2>/dev/null || return 0
+        case $ref in
+            ref:\ refs/heads/*) branch=${ref#ref: refs/heads/} ;;
+            *) branch=${ref:0:7} ;; # detached HEAD: short hash
+        esac
+    else
+        branch=$(git branch --show-current 2>/dev/null)
+        # Detached HEAD (common for worktrees): show the short hash instead.
+        [ -z "$branch" ] && branch=$(git rev-parse --short HEAD 2>/dev/null)
+    fi
     [[ -n $branch ]] && printf '\[\e[35m\]%s\[\e[0m\] ' "$branch"
 }
 

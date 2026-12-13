@@ -8,31 +8,70 @@ for cmd in grim swayimg slurp wl-copy fuzzel; do
     }
 done
 
-# Avoid multiple concurrent instances
-pidof -o %PPID -x "$0" >/dev/null && exit 0
+# Avoid multiple concurrent instances: atomic mkdir lock with pid file.
+# (pidof/pgrep self-match their own parent/subshells; mkdir is atomic on
+# every POSIX system. A stale lock from a SIGKILLed run is stolen when its
+# recorded pid is dead.)
+_lockdir="${XDG_RUNTIME_DIR:-/tmp}/grim-print.lock.d"
+if ! mkdir "$_lockdir" 2>/dev/null; then
+    _lockpid=$(cat "$_lockdir/pid" 2>/dev/null || true)
+    if [ -n "$_lockpid" ] && kill -0 "$_lockpid" 2>/dev/null; then
+        exit 0
+    fi
+    rm -rf "$_lockdir" 2>/dev/null || true
+    mkdir "$_lockdir" 2>/dev/null || exit 0
+fi
+printf '%s\n' "$$" > "$_lockdir/pid"
+trap 'rm -rf "$_lockdir"; [ -n "${_grim_tmpdir:-}" ] && rm -rf "$_grim_tmpdir"' EXIT INT TERM HUP
+
+# List outputs: niri IPC preferred, wlr-randr fallback, then this machine's
+# historic pair so the script still works when neither tool answers.
+list_outputs() {
+    if command -v niri >/dev/null 2>&1 && [ -n "${NIRI_SOCKET:-}" ]; then
+        _out=$(niri msg outputs 2>/dev/null | awk '/^Output "/ { sub(/^Output "/, ""); sub(/".*/, ""); print }')
+        [ -n "$_out" ] && { printf '%s\n' "$_out"; return 0; }
+    fi
+    if command -v wlr-randr >/dev/null 2>&1; then
+        _out=$(wlr-randr 2>/dev/null | awk '/^[^[:space:]]/ { print $1 }')
+        [ -n "$_out" ] && { printf '%s\n' "$_out"; return 0; }
+    fi
+    printf 'DP-2\nHDMI-A-1\n'
+}
 
 # Capture monitors and let user choose one to crop
 capture_region() {
-    tmp_dp2=$(mktemp --suffix=.png)
-    tmp_hdmi=$(mktemp --suffix=.png)
-    tmp_all=$(mktemp --suffix=.png)
+    _grim_tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/grim.XXXXXX")
+    outputs=$(list_outputs)
+    [ -n "$outputs" ] || outputs='DP-2
+HDMI-A-1'
 
-    # Concurrent captures
-    grim -o DP-2 "$tmp_dp2" &
-    grim -o HDMI-A-1 "$tmp_hdmi" &
-    grim "$tmp_all" &
+    # Concurrent captures (one per output, plus the combined frame)
+    i=0
+    for name in $outputs; do
+        i=$((i + 1))
+        grim -o "$name" "$_grim_tmpdir/$i.png" &
+    done
+    grim "$_grim_tmpdir/all.png" &
     wait
 
     # Menu selection
-    choice=$(printf 'Main\nSecondary\nCombined' | \
+    choice=$(printf '%s\nCombined' "$outputs" | \
              fuzzel -d -f 'monospace:size=14' -a center -w 11 -l 3 --prompt="")
 
-    case "$choice" in
-        Main)      selected="$tmp_dp2" ;;
-        Secondary) selected="$tmp_hdmi" ;;
-        Combined)  selected="$tmp_all" ;;
-        *)         rm -f "$tmp_dp2" "$tmp_hdmi" "$tmp_all"; return 1 ;;
-    esac
+    selected=""
+    if [ "$choice" = Combined ]; then
+        selected="$_grim_tmpdir/all.png"
+    else
+        i=0
+        for name in $outputs; do
+            i=$((i + 1))
+            [ "$name" = "$choice" ] && selected="$_grim_tmpdir/$i.png"
+        done
+    fi
+    if [ -z "$selected" ]; then
+        rm -rf "$_grim_tmpdir"
+        return 1
+    fi
 
     # Show image full screen
     swayimg -f "$selected" &
@@ -45,7 +84,7 @@ capture_region() {
 
     kill "$viewer_pid" 2>/dev/null
     wait "$viewer_pid" 2>/dev/null
-    rm -f "$tmp_dp2" "$tmp_hdmi" "$tmp_all"
+    rm -rf "$_grim_tmpdir"
 
     [ -n "$region" ]
 }

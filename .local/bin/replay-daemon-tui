@@ -2,7 +2,8 @@
 # Combined GPU Recorder + Replay Buffer TUI Dashboard
 
 # --- Configuration ---
-MONITOR="DP-2"
+# Monitor to capture (override with MONITOR=HDMI-A-1, etc.)
+MONITOR="${MONITOR:-DP-2}"
 BASE_DIR="$HOME/Videos/GSR"
 RECORD_DIR="$BASE_DIR/recordings"
 REPLAY_DIR="$BASE_DIR/replays"

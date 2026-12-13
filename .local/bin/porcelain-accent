@@ -1,0 +1,135 @@
+#!/bin/sh
+# porcelain-accent <new-hex> | --current
+#
+# Change the Porcelain accent colour everywhere it is hardcoded.
+# The accent is porcelain_cyan in palette.css (porcelain_accent aliases it);
+# every other consumer duplicates that one value, so this replaces the old
+# hex with the new one across the known files. GTK/Waybar/libadwaita pick
+# palette.css up live by import; the rest need their usual reload/restart.
+# For a full palette redesign, edit palette.css and update the files listed
+# in README.md "Changing the Porcelain palette" by hand.
+#
+# Notes: edits the deployed tree ($XDG_CONFIG_HOME). With copy-mode installs,
+# re-running install.sh overwrites from the repo — run this with
+# XDG_CONFIG_HOME pointing at the repo's .config (or use --link installs) to
+# persist changes in the repo. Matches lower- and UPPERCASE hex forms;
+# mixed-case forms are missed. hyprlock's decimal rgb() accent is handled.
+
+set -eu
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
+PALETTE="$CONFIG_DIR/porcelain/palette.css"
+
+[ -f "$PALETTE" ] || {
+    echo "porcelain-accent: palette not found: $PALETTE" >&2
+    exit 1
+}
+
+read_color() { # @define-color name -> raw value ("#hex" or "@alias")
+    awk -v n="$1" '$2 == n { v = $3; sub(/;$/, "", v); print v; exit }' "$PALETTE"
+}
+
+# Resolve the accent through its alias (porcelain_accent -> porcelain_cyan
+# by default) so repointing the alias changes what this tool considers the
+# accent.
+accent_name=porcelain_accent
+accent_val=$(read_color porcelain_accent)
+case $accent_val in
+    @*) accent_name=${accent_val#@} ;;
+esac
+old=$(read_color "$accent_name" | sed 's/^#//' | tr '[:upper:]' '[:lower:]')
+
+case $old in
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+    *) echo "porcelain-accent: cannot parse accent ($accent_name) from $PALETTE" >&2; exit 1 ;;
+esac
+
+if [ "${1:-}" = "--current" ]; then
+    [ $# -eq 1 ] || { echo "usage: porcelain-accent <new-hex>|--current" >&2; exit 2; }
+    printf '#%s\n' "$old"
+    exit 0
+fi
+
+[ $# -eq 1 ] || {
+    echo "usage: porcelain-accent <new-hex>|--current" >&2
+    exit 2
+}
+
+new=$1
+new=${new#\#}
+new=$(printf '%s' "$new" | tr '[:upper:]' '[:lower:]')
+case $new in
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+    *) echo "porcelain-accent: invalid hex colour: $1" >&2; exit 2 ;;
+esac
+
+if [ "$new" = "$old" ]; then
+    echo "porcelain-accent: accent is already #$new"
+    exit 0
+fi
+
+old_upper=$(printf '%s' "$old" | tr '[:lower:]' '[:upper:]')
+
+# Every file that hardcodes the accent value (hex substring, so alpha
+# suffixes like 88c9ceff / 88c9ce20 and bare-hex forms are preserved).
+files="
+$CONFIG_DIR/porcelain/palette.css
+$CONFIG_DIR/foot/colors.ini
+$CONFIG_DIR/fuzzel/colors.ini
+$CONFIG_DIR/fnott/fnott.ini
+$CONFIG_DIR/tmux/tmux.conf
+$CONFIG_DIR/niri/layout.kdl
+$CONFIG_DIR/qt5ct/colors/porcelain.conf
+$CONFIG_DIR/qt6ct/colors/porcelain.conf
+$CONFIG_DIR/imv/config
+$CONFIG_DIR/hypr/hyprlock.conf
+$CONFIG_DIR/nvim/lua/speyll/palette.lua
+$CONFIG_DIR/mozilla/firefox/chrome/userChrome.css
+$HOME/.local/bin/fuzz-launcher
+"
+
+# Per-profile Firefox copies installed by install.sh carry the same value.
+for _profile_css in "$CONFIG_DIR"/mozilla/firefox/*.default*/chrome/userChrome.css \
+                    "$HOME"/.mozilla/firefox/*.default*/chrome/userChrome.css; do
+    [ -f "$_profile_css" ] && files="$files
+$_profile_css"
+done
+unset _profile_css
+
+changed=0
+for file in $files; do
+    [ -f "$file" ] || continue
+    tmp=$(mktemp "${TMPDIR:-/tmp}/porcelain-accent.XXXXXX")
+    if sed "s/$old/$new/g; s/$old_upper/$new/g" "$file" > "$tmp" && ! cmp -s "$tmp" "$file"; then
+        cat "$tmp" > "$file"
+        printf 'updated %s\n' "$file"
+        changed=$((changed + 1))
+    fi
+    rm -f "$tmp"
+done
+
+# hyprlock expresses the accent as decimal rgb() (check_color).
+_rgb_of() { printf '%d' "0x$1"; }
+old_r=$(_rgb_of "${old%????}")
+old_g=$(_rgb_of "$(printf '%s' "$old" | cut -c3-4)")
+old_b=$(_rgb_of "${old##????}")
+new_r=$(_rgb_of "${new%????}")
+new_g=$(_rgb_of "$(printf '%s' "$new" | cut -c3-4)")
+new_b=$(_rgb_of "${new##????}")
+hyprlock_file=$CONFIG_DIR/hypr/hyprlock.conf
+if [ -f "$hyprlock_file" ]; then
+    tmp=$(mktemp "${TMPDIR:-/tmp}/porcelain-accent.XXXXXX")
+    if sed "s/rgb($old_r, $old_g, $old_b)/rgb($new_r, $new_g, $new_b)/g" "$hyprlock_file" > "$tmp" \
+        && ! cmp -s "$tmp" "$hyprlock_file"; then
+        cat "$tmp" > "$hyprlock_file"
+        printf 'updated %s (decimal accent)\n' "$hyprlock_file"
+        changed=$((changed + 1))
+    fi
+    rm -f "$tmp"
+fi
+
+cat <<EOF
+porcelain-accent: #$old -> #$new in $changed file(s)
+Reload notes: GTK/Waybar/libadwaita are live; niri reloads layout.kdl;
+restart or reload foot, fuzzel, tmux, Neovim, Firefox and Qt apps.
+EOF

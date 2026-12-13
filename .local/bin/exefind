@@ -1,4 +1,5 @@
 #!/bin/bash
+# Linux-only diagnostic: reads /proc and uses stat -c / readlink -f.
 
 # Expanded noise list
 IGNORE="librewolf|vesktop|alacritty|swaybg|gvfs|xdg|pipewire|wireplumber|lsfg-vk-ui|Isolated|Web Content|niri|Xwayland|bash|grep|stat|cat|basename|readlink|tr|head"

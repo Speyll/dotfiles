@@ -1,6 +1,9 @@
 /*
  * Porcelain — Balanced Dark
- * Canonical palette. Single source of truth.
+ * Canonical palette for CSS consumers (GTK3/4, Waybar). Other formats
+ * (foot/fuzzel/fnott INI, tmux, niri KDL, Qt conf, Lua, Firefox CSS)
+ * hardcode copies of these values — see "Changing the Porcelain palette"
+ * in README.md for the full checklist.
  */
 @define-color porcelain_bg #222329;
 @define-color porcelain_surface #2b2c33;

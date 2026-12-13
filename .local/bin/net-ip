@@ -1,0 +1,11 @@
+#!/bin/sh
+# Print the primary IPv4 address (used by the tmux status line).
+# Linux: address of the first UP global-scope interface, as "addr/prefix"
+# (matching the old inline `ip addr` pipeline). BSD: first non-loopback
+# inet address from ifconfig. Prints nothing when unavailable.
+
+if command -v ip >/dev/null 2>&1; then
+    ip addr 2>/dev/null | grep -e 'state UP' -A 2 | awk '/inet / { printf "%s", $2; exit }'
+elif command -v ifconfig >/dev/null 2>&1; then
+    ifconfig 2>/dev/null | awk '$1 == "inet" && $2 !~ /^127\./ { print $2; exit }'
+fi

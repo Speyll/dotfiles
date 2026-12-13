@@ -233,7 +233,7 @@ compress() {
       ;;
   esac
 
-  echo "Created archive: $(readlink -f "$output")"
+  echo "Created archive: $(readlink -f "$output" 2>/dev/null || printf '%s' "$output")"
 }
 
 case $mode in
