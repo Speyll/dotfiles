@@ -25,7 +25,6 @@ export TERMINAL="foot"
 export CLICOLOR=1
 export EDITOR="nvim"
 export PAGER="less"
-export FILE="nnn"
 
 export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_DATA_HOME="$HOME/.local/share"
@@ -60,7 +59,6 @@ export MESA_SHADER_CACHE_MAX_SIZE="100G"
 # 4. Nix & App Environments
 export NIX_PATH="nixpkgs=$HOME/.nix-defexpr/channels/nixpkgs"
 export NIX_SSL_CERT_FILE="/etc/ssl/certs/ca-certificates.crt"
-export NNN_OPTS="dH"
 export FZF_DEFAULT_OPTS="--color=fg:7,bg:-1,hl:1 --color=fg+:15,bg+:8,hl+:9 --color=info:14,prompt:13,pointer:12,marker:10,spinner:11"
 
 # 5. Source .bashrc LAST so interactive login shells (tty1) see the final PATH

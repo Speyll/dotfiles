@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Torrent Client
+GenericName=BitTorrent
+Icon=qbittorrent
+TryExec=qbittorrent
+Exec=qbittorrent %U
+Terminal=false
+Categories=Network;FileTransfer;
+MimeType=application/x-bittorrent;x-scheme-handler/magnet;
