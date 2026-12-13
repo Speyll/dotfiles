@@ -1,0 +1,10 @@
+# Runtime state rewritten by applications — not configuration.
+# (Paths are anchored to the repo root; keep them exact so the tracked
+# config tree stays visible.)
+.config/pcmanfm-qt/default/recent-files.conf
+.config/gtk-2.0/gtkfilechooser.ini
+
+# Machine-local session values (night-light coordinates, monitor layout).
+# Created per-machine; install.sh never overwrites or deploys tracked copies.
+.config/session.local.env
+.config/niri/outputs.local.kdl
