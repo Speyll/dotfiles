@@ -43,7 +43,7 @@ handle_power() {
         " Shutdown") exec systemctl poweroff ;;
         " Suspend")  exec systemctl suspend ;;
         " Reboot")   exec systemctl reboot ;;
-        " Lock")     exec loginctl lock-session ;;
+        " Lock")     exec lock-screen ;;
     esac
 }
 

@@ -1,0 +1,40 @@
+#!/bin/sh
+# Capture per-output screenshots with grim (respects output transform/rotation)
+# then launch hyprlock, which reads those files as backgrounds. hyprlock's
+# built-in `path = screenshot` mishandles rotated outputs (seen on HDMI-A-1,
+# transform 270, hyprlock v0.9.8). Grim's per-output PNGs are already oriented
+# correctly (1080x1920 for the rotated HDMI here).
+set -eu
+umask 077
+
+LOCK_DIR=/tmp
+
+capture() {
+    # Prefer connector names (DP-2/HDMI-A-1) - matches hyprlock monitor= and grim -o.
+    # niri msg outputs format: Output "Make Model" (CONNECTOR)
+    _outs=""
+    _sock=${NIRI_SOCKET:-}
+    if [ -z "$_sock" ]; then
+        _sock=$(ls "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/niri.wayland-*.sock 2>/dev/null | head -n 1 || true)
+    fi
+    if command -v niri >/dev/null 2>&1 && [ -n "$_sock" ]; then
+        _outs=$(NIRI_SOCKET="$_sock" niri msg outputs 2>/dev/null | awk '/^Output "/ {
+            if (match($0, /\(([^)]+)\)[[:space:]]*$/, m)) print m[1]
+        }' || true)
+    fi
+    if [ -z "$_outs" ] && command -v wlr-randr >/dev/null 2>&1; then
+        _outs=$(wlr-randr 2>/dev/null | awk '/^[^[:space:]]/ { print $1 }' || true)
+    fi
+    [ -n "$_outs" ] || return 0
+
+    echo "$_outs" | while IFS= read -r out; do
+        [ -n "$out" ] || continue
+        grim -o "$out" "$LOCK_DIR/hyprlock-$out.png" 2>/dev/null || true
+    done
+}
+
+capture
+
+# Avoid stacking multiple hyprlock instances.
+pidof hyprlock >/dev/null 2>&1 && exit 0
+exec hyprlock "$@"
