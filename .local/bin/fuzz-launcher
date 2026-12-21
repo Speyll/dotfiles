@@ -30,27 +30,14 @@ handle_conn() {
 }
 
 handle_utils() {
-    case "$(show_menu "💻 Streaming\n🔢 Calc\n⚙️ Run\n⌨️ Keyboard" 13 4)" in
+    case "$(show_menu "📺 Youtube\n💻 Streaming\n🌐 Network\n🔢 Calc\n⚙️ Run\n⌨️ Keyboard" 20 6)" in
+        "📺 Youtube")   launch yt-search ;;
         "💻 Streaming") exec_streaming ;;
+        "🌐 Network")   handle_conn ;;
         "🔢 Calc")      exec_calc ;;
         "⚙️ Run")       exec_run ;;
         "⌨️ Keyboard")  toggle_keyboard ;;
     esac
-}
-
-handle_wallpaper() {
-    case "$(show_menu "Live video (online)\nRandom stills (online)\nRandom stills (local)\nFixed stills (local)\nReroll now" 24 5)" in
-        "Live video (online)")   set_wallpaper_mode mpvpaper-online ;;
-        "Random stills (online)") set_wallpaper_mode swaybg-random-online ;;
-        "Random stills (local)")  set_wallpaper_mode swaybg-random ;;
-        "Fixed stills (local)")   set_wallpaper_mode swaybg-local ;;
-        "Reroll now")             ~/.local/bin/autostart-wallpaper >/dev/null 2>&1 & ;;
-    esac
-}
-
-set_wallpaper_mode() {
-    "$HOME/.local/bin/speshell-settings" --set WALLPAPER_MODE "$1" &&
-        ~/.local/bin/autostart-wallpaper >/dev/null 2>&1 &
 }
 
 handle_power() {
@@ -118,13 +105,10 @@ toggle_keyboard() {
 }
 
 # --- Main Logic Pipeline ---
-case "$(show_menu "🖥️ Terminal\n🗃️ Explorer\n📺 Youtube\n🌐 Network\n⚙️ Utils\n🖼️ Wallpaper\n⚙️ Settings\n🔌 Power" 16 8)" in
+case "$(show_menu "🖥️ Terminal\n🗃️ Explorer\n🧰 Utils\n⚙️ Settings\n🔌 Power" 20 5)" in
     "🖥️ Terminal") launch footclient ;;
     "🗃️ Explorer") launch pcmanfm-qt ;;
-    "📺 Youtube") launch yt-search ;;
-    "🌐 Network") handle_conn ;;
-    "⚙️ Utils") handle_utils ;;
-    "🖼️ Wallpaper") handle_wallpaper ;;
+    "🧰 Utils") handle_utils ;;
     "⚙️ Settings") launch foot -e speshell-settings ;;
     "🔌 Power") handle_power ;;
 esac
