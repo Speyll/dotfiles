@@ -23,9 +23,8 @@ launch() {
 
 # --- Menu Handlers ---
 handle_utils() {
-    case "$(show_menu "📺 Youtube\n🖼️ Reroll\n🔢 Calc\n⚙️ Run\n⌨️ Keyboard" 14 5)" in
+    case "$(show_menu "📺 Youtube\n🔢 Calc\n⚙️ Run\n⌨️ Keyboard" 13 4)" in
         "📺 Youtube")   launch yt-search ;;
-        "🖼️ Reroll")    "$HOME/.local/bin/autostart-wallpaper" >/dev/null 2>&1 & ;;
         "🔢 Calc")      exec_calc ;;
         "⚙️ Run")       exec_run ;;
         "⌨️ Keyboard")  toggle_keyboard ;;

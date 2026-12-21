@@ -476,16 +476,18 @@ pick_wallpaper_page() {
     local choice
     while :; do
         choice=$(ui "Wallpaper" --notags --menu \
-            "Mode, fallback behaviour and folder." \
-            14 76 4 \
+            "Mode, fallback behaviour, folder and reroll." \
+            14 76 5 \
             "mode"     "Mode — $(label_mode "$WALLPAPER_MODE")" \
             "fallback" "Video fallback — $(label_fallback "$VIDEO_FALLBACK_PREFERENCE")" \
             "folder"   "Folder — $WALLPAPER_DIR" \
+            "reroll"   "Reroll now — switch to a new wallpaper" \
             "back"     "Back") || return 0
         case $choice in
             mode)     pick_wallpaper ;;
             fallback) pick_fallback ;;
             folder)   pick_wallpaper_dir ;;
+            reroll)   apply_wallpaper ;;
             *)        return 0 ;;
         esac
     done
