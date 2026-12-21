@@ -47,9 +47,13 @@ export XCURSOR_SIZE="$CURSOR_SIZE"
 export XKB_DEFAULT_LAYOUT="$XKB_LAYOUT"
 export XKB_DEFAULT_OPTIONS="$XKB_OPTIONS"
 
-# Preserve whatever the display manager passed, then add Flatpak/Nix exports.
-XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
-# Nix profile entries (.desktop files, portals, icons) are otherwise invisible
+# Add Flatpak exports in front, keep whatever ordering the display manager
+# passed (or the XDG defaults if it passed nothing), then append Nix profile
+# entries (.desktop files, portals, icons) which are otherwise invisible.
+_flatpak_dirs="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share"
+: "${XDG_DATA_DIRS:=/usr/local/share:/usr/share}"
+XDG_DATA_DIRS="$_flatpak_dirs:$XDG_DATA_DIRS"
+unset _flatpak_dirs
 [ -d "$HOME/.nix-profile/share" ] && XDG_DATA_DIRS="$XDG_DATA_DIRS:$HOME/.nix-profile/share"
 export XDG_DATA_DIRS
 

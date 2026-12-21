@@ -53,6 +53,13 @@ valid_value() {
     return 0
 }
 
+# safe numeric range check (awk avoids shell integer overflow on huge input)
+in_range() { # value lo hi
+    awk -v v="$1" -v lo="$2" -v hi="$3" 'BEGIN {
+        exit !(v ~ /^[-+]?[0-9]+([.][0-9]+)?$/ && v + 0 >= lo && v + 0 <= hi)
+    }'
+}
+
 # Replace one line in place, preserving comments and unknown keys.
 # Coordinates are machine-local, so they are written to session.local.env;
 # everything else goes to session.env. Selecting the target here (rather
@@ -67,13 +74,41 @@ write_key() {
     [ -f "$target" ] || printf '# Machine-local session settings. See `speshell-settings --help`.\n' > "$target"
     tmp=$(mktemp "${target}.XXXXXX") || return 1
     if awk -v k="$key" -v v="$val" '
+        function tail_comment(line,   rest, p, n, c) {
+            rest = line
+            sub("^[[:space:]]*" k "=", "", rest)
+            n = length(rest)
+            if (substr(rest, 1, 1) == "\"") {
+                p = 2
+                while (p <= n && substr(rest, p, 1) != "\"") p++
+                p++
+            } else {
+                p = 1
+                while (p <= n) {
+                    c = substr(rest, p, 1)
+                    if (c == " " || c == "\t" || c == "#") break
+                    p++
+                }
+            }
+            rest = substr(rest, p)
+            c = index(rest, "#")
+            return (c > 0) ? rest : ""
+        }
         BEGIN { found = 0 }
-        $0 ~ "^[[:space:]]*" k "=" { print k "=\"" v "\""; found = 1; next }
+        $0 ~ "^[[:space:]]*" k "=" {
+            print k "=\"" v "\"" tail_comment($0)
+            found = 1
+            next
+        }
         { print }
         END { if (!found) print k "=\"" v "\"" }
     ' "$target" > "$tmp"; then
         mv -f "$tmp" "$target" || { rm -f "$tmp"; return 1; }
-        chmod 644 "$target" 2>/dev/null
+        # Coordinates are machine-local; keep the local overrides private.
+        case $key in
+            NIGHT_LIGHT_LAT|NIGHT_LIGHT_LON) chmod 600 "$target" 2>/dev/null ;;
+            *) chmod 644 "$target" 2>/dev/null ;;
+        esac
     else
         rm -f "$tmp"
         return 1
@@ -324,23 +359,56 @@ cur() { [ "$1" = "$2" ] && printf '  ·  current'; }
 
 # --- Writing ---------------------------------------------------------------
 
+# Keys materialized into niri's generated fragment; only these need a
+# compositor validation + reload when updated.
+needs_fragment() {
+    case $1 in
+        CURSOR|CURSOR_SIZE|XKB_LAYOUT|XKB_OPTIONS) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # Commit a new value, rolling back if a compositor adapter rejects it.
 update() {
     local key=$1 val=$2 old
     case $key in
-        *[!A-Za-z0-9_]*) return 2 ;;
+        *[!A-Za-z0-9_]*)
+            errbox "Unknown setting key: $key"
+            return 2 ;;
     esac
-    case " $KEYS " in *" $key "*) ;; *) return 2 ;; esac
+    case " $KEYS " in
+        *" $key "*) ;;
+        *) errbox "Unknown setting key: $key"; return 2 ;;
+    esac
     old=${!key-}
     [ "$key" = WALLPAPER_DIR ] && val=$(normalize_dir "$val")
     case $key in
+        WALLPAPER_MODE)
+            case $val in
+                mpvpaper-online|swaybg-random-online|swaybg-random|swaybg-local) ;;
+                *) errbox "Unknown wallpaper mode: $val"; return 1 ;;
+            esac ;;
+        VIDEO_FALLBACK_PREFERENCE)
+            case $val in
+                still|video) ;;
+                *) errbox "Video fallback must be still or video."; return 1 ;;
+            esac ;;
+        AUDIO)
+            case $val in
+                true|false) ;;
+                *) errbox "Audio must be true or false."; return 1 ;;
+            esac ;;
         CURSOR_SIZE)
-            case $val in ''|*[!0-9]*) errbox "Cursor size must be a number."; return 1 ;; esac ;;
+            case $val in ''|*[!0-9]*) errbox "Cursor size must be a number."; return 1 ;; esac
+            if ! in_range "$val" 1 255; then
+                errbox "Cursor size must be between 1 and 255 pixels."
+                return 1
+            fi ;;
         XKB_LAYOUT)
             [ -n "$val" ] || { errbox "Keyboard layout cannot be empty."; return 1; } ;;
         NIGHT_LIGHT_TEMP)
             case $val in ''|*[!0-9]*) errbox "Temperature must be a number."; return 1 ;; esac
-            if [ "$val" -lt 1000 ] || [ "$val" -gt 6500 ]; then
+            if ! in_range "$val" 1000 6500; then
                 errbox "Temperature must be between 1000 K and 6500 K (wlsunset's day temperature)."
                 return 1
             fi
@@ -365,8 +433,15 @@ update() {
             ;;
         NIGHT_LIGHT_LAT|NIGHT_LIGHT_LON)
             # Empty unsets the coordinate (timezone derivation / skip then apply).
-            [ -z "$val" ] || [[ $val =~ ^[-+]?[0-9]+([.][0-9]+)?$ ]] ||
-                { errbox "Coordinates must be numbers, for example 36.7. Leave empty to unset."; return 1; } ;;
+            if [ -n "$val" ]; then
+                if [ "$key" = NIGHT_LIGHT_LAT ]; then
+                    in_range "$val" -90 90 ||
+                        { errbox "Latitude must be between -90 and 90, for example 36.7. Leave empty to unset."; return 1; }
+                else
+                    in_range "$val" -180 180 ||
+                        { errbox "Longitude must be between -180 and 180, for example 3.08. Leave empty to unset."; return 1; }
+                fi
+            fi ;;
     esac
     if ! valid_value "$val"; then
         errbox "Value contains characters that cannot be stored in the session files."
@@ -376,7 +451,7 @@ update() {
         errbox "Could not write $CONF."
         return 1
     fi
-    if ! niri_fragment; then
+    if needs_fragment "$key" && ! niri_fragment; then
         write_key "$key" "$old" >/dev/null
         errbox "The compositor rejected that value; previous value restored."
         return 1
@@ -432,7 +507,7 @@ pick_wallpaper() {
     local sel
     sel=$(ui "Wallpaper" --notags --menu \
         "How should the wallpaper be drawn?\nChanges are saved immediately; applying is optional." \
-        13 76 5 \
+        13 76 4 \
         "mpvpaper-online"      "Live video — animated, downloaded from the online feed$(cur "$WALLPAPER_MODE" mpvpaper-online)" \
         "swaybg-random-online" "Random stills — downloaded from the online feed$(cur "$WALLPAPER_MODE" swaybg-random-online)" \
         "swaybg-random"        "Random stills — picked from your wallpaper folder$(cur "$WALLPAPER_MODE" swaybg-random)" \
@@ -516,8 +591,12 @@ pick_cursor() {
     for t in "${themes[@]}"; do args+=("$t" "$t$(cur "$CURSOR" "$t")"); done
     sel=$(ui "Cursor theme" --notags --menu "Pick a cursor theme." 16 76 9 "${args[@]}") || return 0
     [ -n "$sel" ] || return 0
+    if ! valid_value "$sel"; then
+        errbox "Value contains characters that cannot be stored in the session files."
+        return 1
+    fi
 
-    size=$(ui "Cursor size" --notags --menu "Pick a cursor size (in pixels)." 14 56 7 \
+    size=$(ui "Cursor size" --notags --menu "Pick a cursor size (in pixels)." 14 56 6 \
         "16" "16 px$(cur "$CURSOR_SIZE" 16)" \
         "20" "20 px$(cur "$CURSOR_SIZE" 20)" \
         "24" "24 px$(cur "$CURSOR_SIZE" 24)" \
@@ -525,9 +604,13 @@ pick_cursor() {
         "32" "32 px$(cur "$CURSOR_SIZE" 32)" \
         "custom" "Custom size…") || return 0
     if [ "$size" = custom ]; then
-        size=$(ui "Cursor size" --inputbox "Cursor size in pixels (for example 24):" 9 52 "$CURSOR_SIZE") || return 0
+        size=$(ui "Cursor size" --inputbox "Cursor size in pixels, 1-255 (for example 24):" 9 52 "$CURSOR_SIZE") || return 0
     fi
     case $size in ''|*[!0-9]*) errbox "Cursor size must be a number."; return 1 ;; esac
+    if ! in_range "$size" 1 255; then
+        errbox "Cursor size must be between 1 and 255 pixels."
+        return 1
+    fi
 
     local old_theme=$CURSOR old_size=$CURSOR_SIZE
     CURSOR=$sel
@@ -538,8 +621,15 @@ pick_cursor() {
         errbox "The compositor rejected that cursor; nothing changed."
         return 1
     fi
-    write_key CURSOR "$sel" >/dev/null
-    write_key CURSOR_SIZE "$size" >/dev/null
+    if ! write_key CURSOR "$sel" >/dev/null || ! write_key CURSOR_SIZE "$size" >/dev/null; then
+        write_key CURSOR "$old_theme" >/dev/null 2>&1 || true
+        write_key CURSOR_SIZE "$old_size" >/dev/null 2>&1 || true
+        CURSOR=$old_theme
+        CURSOR_SIZE=$old_size
+        niri_fragment >/dev/null 2>&1 || true
+        errbox "Could not save cursor settings; nothing changed."
+        return 1
+    fi
     apply_cursor
     return 0
 }
@@ -553,6 +643,10 @@ pick_keyboard() {
     options=$(ui "Keyboard options" --inputbox \
         "Advanced XKB options, comma-separated. Leave empty for none.\nFor example: grp:rctrl_rshift_toggle" \
         11 76 "$XKB_OPTIONS") || return 0
+    if ! valid_value "$layout" || ! valid_value "$options"; then
+        errbox "Value contains characters that cannot be stored in the session files."
+        return 1
+    fi
 
     XKB_LAYOUT=$layout
     XKB_OPTIONS=$options
@@ -562,8 +656,15 @@ pick_keyboard() {
         errbox "Invalid layout or options; previous value restored."
         return 1
     fi
-    write_key XKB_LAYOUT "$layout" >/dev/null
-    write_key XKB_OPTIONS "$options" >/dev/null
+    if ! write_key XKB_LAYOUT "$layout" >/dev/null || ! write_key XKB_OPTIONS "$options" >/dev/null; then
+        write_key XKB_LAYOUT "$old_layout" >/dev/null 2>&1 || true
+        write_key XKB_OPTIONS "$old_options" >/dev/null 2>&1 || true
+        XKB_LAYOUT=$old_layout
+        XKB_OPTIONS=$old_options
+        niri_fragment >/dev/null 2>&1 || true
+        errbox "Could not save keyboard settings; nothing changed."
+        return 1
+    fi
     return 0
 }
 
@@ -583,7 +684,7 @@ pick_night_light() {
     while :; do
         choice=$(ui "Night light" --notags --menu \
             "Warm the screen colour.\nCurrently: $(label_night)." \
-            18 76 8 \
+            17 76 7 \
             "mode"  "Mode — $(label_night)" \
             "temp"  "Colour temperature — ${NIGHT_LIGHT_TEMP} K" \
             "start" "Night begins (24h) — ${NIGHT_LIGHT_START}" \
@@ -599,37 +700,37 @@ pick_night_light() {
                     "auto"     "Auto — solar times$(cur "$NIGHT_LIGHT" auto)" \
                     "schedule" "Schedule — fixed local times$(cur "$NIGHT_LIGHT" schedule)" \
                     "on"       "On — always warm$(cur "$NIGHT_LIGHT" on)" \
-                    "off"      "Off$(cur "$NIGHT_LIGHT" off)") || return 0
+                    "off"      "Off$(cur "$NIGHT_LIGHT" off)") || continue
                 [ -n "$sel" ] && update NIGHT_LIGHT "$sel" && apply_night_light
                 ;;
             temp)
                 temp=$(ui "Colour temperature" --notags --menu \
-                    "Lower is warmer. 4000 K is a good default." 14 60 7 \
+                    "Lower is warmer. 4000 K is a good default." 13 60 6 \
                     "3000" "3000 K — very warm$(cur "$NIGHT_LIGHT_TEMP" 3000)" \
                     "3500" "3500 K — warm$(cur "$NIGHT_LIGHT_TEMP" 3500)" \
                     "4000" "4000 K — default$(cur "$NIGHT_LIGHT_TEMP" 4000)" \
                     "4500" "4500 K — mild$(cur "$NIGHT_LIGHT_TEMP" 4500)" \
                     "5000" "5000 K — very mild$(cur "$NIGHT_LIGHT_TEMP" 5000)" \
-                    "custom" "Custom temperature…") || return 0
+                    "custom" "Custom temperature…") || continue
                 if [ "$temp" = custom ]; then
-                    temp=$(ui "Colour temperature" --inputbox "Temperature in kelvin (e.g. 4000):" 9 56 "$NIGHT_LIGHT_TEMP") || return 0
+                    temp=$(ui "Colour temperature" --inputbox "Temperature in kelvin (e.g. 4000):" 9 56 "$NIGHT_LIGHT_TEMP") || continue
                 fi
                 update NIGHT_LIGHT_TEMP "$temp" && apply_night_light
                 ;;
             start)
-                start=$(ui "Night begins" --inputbox "Evening start time, 24-hour HH:MM (for example 20:00):" 9 60 "$NIGHT_LIGHT_START") || return 0
+                start=$(ui "Night begins" --inputbox "Evening start time, 24-hour HH:MM (for example 20:00):" 9 60 "$NIGHT_LIGHT_START") || continue
                 [ -n "$start" ] && update NIGHT_LIGHT_START "$start" && apply_night_light
                 ;;
             end)
-                end=$(ui "Night ends" --inputbox "Morning end time, 24-hour HH:MM (for example 06:00):" 9 60 "$NIGHT_LIGHT_END") || return 0
+                end=$(ui "Night ends" --inputbox "Morning end time, 24-hour HH:MM (for example 06:00):" 9 60 "$NIGHT_LIGHT_END") || continue
                 [ -n "$end" ] && update NIGHT_LIGHT_END "$end" && apply_night_light
                 ;;
             lat)
-                lat=$(ui "Night light location" --inputbox "Latitude (for example 36.7), or empty to unset and use the system timezone:" 9 60 "$NIGHT_LIGHT_LAT") || return 0
+                lat=$(ui "Night light location" --inputbox "Latitude between -90 and 90 (for example 36.7), or empty to unset and use the system timezone:" 9 60 "$NIGHT_LIGHT_LAT") || continue
                 update NIGHT_LIGHT_LAT "$lat" && apply_night_light
                 ;;
             lon)
-                lon=$(ui "Night light location" --inputbox "Longitude (for example 3.08), or empty to unset and use the system timezone:" 9 60 "$NIGHT_LIGHT_LON") || return 0
+                lon=$(ui "Night light location" --inputbox "Longitude between -180 and 180 (for example 3.08), or empty to unset and use the system timezone:" 9 60 "$NIGHT_LIGHT_LON") || continue
                 update NIGHT_LIGHT_LON "$lon" && apply_night_light
                 ;;
             *) return 0 ;;
@@ -704,7 +805,11 @@ case ${1-} in
     '')         have_ui || { printf 'speshell-settings: whiptail is required for the menu.\n' >&2; exit 1; }
                 main_menu ;;
     --dump)     dump ;;
-    --apply)    apply_cursor; rc=$?; apply_wallpaper; apply_night_light; exit $rc ;;
+    --apply)    rc=0
+                apply_cursor || rc=1
+                apply_wallpaper || rc=1
+                apply_night_light || rc=1
+                exit "$rc" ;;
     --set)      [ $# -eq 3 ] || { usage >&2; exit 2; }
                 update "$2" "$3"; exit $? ;;
     --sync)     niri_fragment; exit $? ;;

@@ -147,15 +147,30 @@ deploy_one() { # rel
 
     tmp=""
     if is_template_file "$rel"; then
-        tmp=$(mktemp "${TMPDIR:-/tmp}/dotfiles.XXXXXX")
-        render_template "$rel" "$tmp"
-        chmod 644 "$tmp"
+        if ! tmp=$(mktemp "${TMPDIR:-/tmp}/dotfiles.XXXXXX"); then
+            warn "could not create temp file for $rel"
+            return 1
+        fi
+        if ! render_template "$rel" "$tmp" || ! chmod 644 "$tmp"; then
+            rm -f "$tmp"
+            warn "could not render template $rel"
+            return 1
+        fi
         src=$tmp
     fi
     # Remove an existing symlink first: cp onto a symlink would follow it and
     # write through to whatever it points at.
     [ -L "$dst" ] && rm -f "$dst"
-    cp "$src" "$dst"
+    if [ -d "$dst" ]; then
+        [ -n "$tmp" ] && rm -f "$tmp"
+        warn "destination $dst is a directory; skipping $rel"
+        return 1
+    fi
+    if ! cp "$src" "$dst"; then
+        [ -n "$tmp" ] && rm -f "$tmp"
+        warn "could not copy $rel -> $dst"
+        return 1
+    fi
     [ -n "$tmp" ] && rm -f "$tmp"
 
     if is_chmod_file "$rel"; then
@@ -270,13 +285,18 @@ deps_command() {
     DEPS_PKGS=""
     for cmd in $missing_required; do
         case $cmd in
+            niri-session) _pkg=niri ;;
             wl-paste) _pkg=wl-clipboard ;;
             dbus-update-activation-environment)
                 if [ "$_family" = fedora ]; then _pkg=dbus-tools; else _pkg=dbus; fi
                 ;;
             *) _pkg=$cmd ;;
         esac
-        DEPS_PKGS="$DEPS_PKGS $_pkg"
+        # niri-session ships inside the niri package: dedupe.
+        case " $DEPS_PKGS " in
+            *" $_pkg "*) ;;
+            *) DEPS_PKGS="$DEPS_PKGS $_pkg" ;;
+        esac
     done
     case $_family in
         arch)    DEPS_CMD="sudo pacman -S --needed$DEPS_PKGS" ;;
@@ -594,8 +614,11 @@ while IFS= read -r rel; do
     if [ "$CHECK" = 1 ]; then
         check_one "$rel" || failures=$((failures + 1))
     else
-        deploy_one "$rel"
-        deployed=$((deployed + 1))
+        if deploy_one "$rel"; then
+            deployed=$((deployed + 1))
+        else
+            failures=$((failures + 1))
+        fi
     fi
 done < "$list"
 
@@ -613,12 +636,17 @@ fi
 deploy_firefox
 sync_session_fragment
 
-if [ "$EXTRAS" = 1 ]; then
-    run_extras
-fi
-
 if [ "$DRY_RUN" = 1 ]; then
+    if [ "$EXTRAS" = 1 ]; then
+        run_extras
+    fi
     info "dry-run: $deployed file(s) would be deployed, $skipped excluded; nothing changed"
+elif [ "$failures" -gt 0 ]; then
+    info "done: $deployed file(s) deployed, $failures failed into $DEST_HOME ($skipped excluded)"
+    exit 1
 else
+    if [ "$EXTRAS" = 1 ]; then
+        run_extras
+    fi
     info "done: $deployed file(s) deployed into $DEST_HOME ($skipped excluded)"
 fi

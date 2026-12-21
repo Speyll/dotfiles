@@ -48,10 +48,11 @@ No dotfiles manager. The repository mirrors `$HOME`. Run `./install.sh` to deplo
 - Firefox: copy `chrome/userChrome.css` into your profile's `chrome/` directory (`install.sh` does this when it finds a profile) and enable `toolkit.legacyUserProfileCustomizations.stylesheets` in `about:config`.
 - `.local/bin/*` need their executable bits.
 - Runtime state and machine-local files (`recent-files.conf`, `gtkfilechooser.ini`, `session.local.env`, `outputs.local.kdl`, `niri/session.kdl`) are excluded and gitignored.
+- Upgrading an existing install: `install.sh` copies but never deletes, so remove configs that are no longer shipped (old Hypr lock/idle files and `~/.local/bin/autostart-services`, DMS/Noctalia Niri fragments, Waybar `style-*.css`) and relogin so stale daemons are not left running.
 
 To launch niri I use `start-comp` (see `~/.local/bin/start-comp`). It regenerates `~/.config/niri/session.kdl` from `session.env` at login, so hand-edits to `session.env` are picked up without running the settings UI. That fragment is machine-generated and untracked; `config.kdl` includes it optionally, so a fresh clone still starts on niri defaults.
 
-Session settings (wallpaper, cursor, keyboard, audio, night light, network, bluetooth) live in `.config/session.env`. Edit that file directly or run `speshell-settings` (also in the `fuzz-launcher` menu, `Mod+Shift+Return`): the terminal UI writes the same file and can apply most changes live. 
+Session settings (wallpaper, cursor, keyboard, audio, night light, network, bluetooth) live in `.config/session.env`. Edit that file directly or run `speshell-settings` (also in the `fuzz-launcher` menu, `Mod+Shift+Return`): the terminal UI writes the same file and can apply most changes live.
 
 Check the machine-specific paths before copying, especially monitor names, the headphone EQ profile path, the wallpaper folder, night-light mode/temperature in `session.env` and coordinates in `session.local.env`.
 
@@ -63,7 +64,7 @@ Neovim needs >= 0.12 (the treesitter config tracks the `main` branch); plugin ve
 
 `~/.local/bin/autostart` is started from niri's `spawn-at-startup`; it sets up D-Bus activation, keyring, cursor settings, the polkit agent, the session services (Foot server, night light, fnott, clipboard history, `swayidle`, Waybar, OpenRGB, optional PipeWire) and finally the wallpaper. Idle/lock uses `swayidle` (`~/.config/swayidle/config`) + `swaylock` (`~/.config/swaylock/config`): dim after 3 minutes, lock via `loginctl lock-session` after 5, monitors off after 10.
 
-Night light (`NIGHT_LIGHT` in `session.env`, implemented by `~/.local/bin/night-light`): `auto` follows sunrise/sunset from coordinates in `session.local.env`, falling back to your system timezone via `zone.tab` (skipped with a log line when neither resolves); `schedule` uses fixed local `NIGHT_LIGHT_START`/`END` times; `on` is always warm; `off` disables it everywhere. Coordinates are never hardcoded.
+Night light (`NIGHT_LIGHT` in `session.env`, implemented by `~/.local/bin/night-light`): `auto` follows sunrise/sunset from coordinates in `session.local.env`, falling back to your system timezone via `zone.tab` (logged as an error when neither resolves); `schedule` uses fixed local `NIGHT_LIGHT_START`/`END` times; `on` is always warm; `off` disables it everywhere. Coordinates are never hardcoded. Settings are validated before replacing a running `wlsunset`, and it is started detached so closing the settings terminal does not kill it.
 
 Support tiers:
 

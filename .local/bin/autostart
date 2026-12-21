@@ -3,19 +3,25 @@
 # Niri session autostart: environment/D-Bus handoff, agents, then the apps
 # and background services. Started by niri's spawn-at-startup.
 
-# Source the session settings (shared with start-comp and `speshell-settings`)
-CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/session.env"
-[ -f "$CONFIG" ] && . "$CONFIG" || exit 1
-LOCAL_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/session.local.env"
-[ -f "$LOCAL_ENV" ] && . "$LOCAL_ENV"
-AUDIO=${AUDIO:-false}
-
 LOG="${LOG:-${XDG_CACHE_HOME:-$HOME/.cache}/autostart.log}"
 export LOG
 mkdir -p "${LOG%/*}" 2>/dev/null
 
 exec >> "$LOG" 2>&1
 echo "=== Autostart: $(date) ==="
+
+# Source the session settings (shared with start-comp and `speshell-settings`)
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/session.env"
+if [ -f "$CONFIG" ]; then
+    . "$CONFIG"
+else
+    echo "autostart: missing $CONFIG"
+    exit 1
+fi
+LOCAL_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/session.local.env"
+[ -f "$LOCAL_ENV" ] && . "$LOCAL_ENV"
+AUDIO=${AUDIO:-false}
+: "${CURSOR:=Kaela-Kovalskia-v2}"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 has_systemd() { [ -d /run/systemd/system ] && have systemctl; }
@@ -36,7 +42,9 @@ fi
 # 2. Clean Previous Session Daemons
 # Wallpaper processes are owned and reaped by autostart-wallpaper; wlsunset is
 # owned by night-light. Only processes nothing else reaps are listed here.
-killall -q fnott cliphist waybar swayidle openrgb lxqt-policykit-agent
+# hypridle/hyprlock/wl-paste clean up daemons from older sessions/configs.
+killall -q fnott cliphist waybar swayidle openrgb lxqt-policykit-agent \
+    hypridle hyprlock wl-paste
 sleep 0.5
 
 # 3. Secret Service (gnome-keyring)
@@ -110,7 +118,7 @@ start_polkit_agent() {
 start_polkit_agent
 
 # 6. Session Services
-foot --server &
+pgrep -x foot >/dev/null 2>&1 || foot --server &
 ~/.local/bin/night-light &
 fnott &
 

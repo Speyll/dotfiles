@@ -1,9 +1,16 @@
 #!/bin/sh
 # shellcheck disable=SC1090  # session.env / session.local.env are resolved at runtime
-# Start the night light (wlsunset) from session.env, replacing any running
+# Night light manager: start wlsunset from session.env, replacing any running
 # instance. One owner for the NIGHT_LIGHT* rules so autostart and
 # speshell-settings apply exactly the same behaviour.
-# Exits non-zero (with a message on stderr) when it could not start.
+#
+# wlsunset is started in its own session (setsid) with SIGHUP ignored so
+# closing the terminal/TUI that applied a change cannot kill the daemon.
+# Exits non-zero (with a message on stderr) when it could not apply.
+
+# Ignore SIGHUP ourselves too, so a closing terminal cannot interrupt the
+# validate/replace sequence halfway through.
+trap '' HUP
 
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/session.env"
 [ -f "$CONFIG" ] && . "$CONFIG"
@@ -14,6 +21,12 @@ NIGHT_LIGHT=${NIGHT_LIGHT:-auto}
 NIGHT_LIGHT_TEMP=${NIGHT_LIGHT_TEMP:-4000}
 NIGHT_LIGHT_START=${NIGHT_LIGHT_START:-20:00}
 NIGHT_LIGHT_END=${NIGHT_LIGHT_END:-06:00}
+_uid=$(id -u)
+
+die() {
+    printf 'night-light: %s\n' "$*" >&2
+    exit 1
+}
 
 # Resolve NIGHT_LIGHT_LAT/LON when unset: derive them from the system
 # timezone via /usr/share/zoneinfo/zone.tab (offline; no IP geolocation).
@@ -52,35 +65,113 @@ resolve_coords() {
     fi
 }
 
-pkill -x wlsunset 2>/dev/null
+valid_time() {
+    case $1 in
+        [01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 
+in_range() { # value lo hi ; numeric with optional sign/decimal
+    awk -v v="$1" -v lo="$2" -v hi="$3" 'BEGIN {
+        exit !(v ~ /^[-+]?[0-9]+([.][0-9]+)?$/ && v + 0 >= lo && v + 0 <= hi)
+    }'
+}
+
+# Stop any running instance and wait until it is gone, so its gamma reset
+# cannot race the replacement. Returns non-zero if it cannot be stopped.
+stop_wlsunset() {
+    pkill -u "$_uid" -x wlsunset 2>/dev/null || true
+    _sw_i=0
+    while pgrep -u "$_uid" -x wlsunset >/dev/null 2>&1; do
+        _sw_i=$((_sw_i + 1))
+        if [ "$_sw_i" -ge 20 ]; then
+            pkill -9 -u "$_uid" -x wlsunset 2>/dev/null || true
+            sleep 0.2
+            break
+        fi
+        sleep 0.1
+    done
+    ! pgrep -u "$_uid" -x wlsunset >/dev/null 2>&1
+}
+
+# 1. Resolve and validate everything BEFORE touching a running wlsunset, so
+#    a bad setting leaves the previous night light in place.
 case $NIGHT_LIGHT in
-    off|false) exit 0 ;;
+    off|false)
+        stop_wlsunset || die "could not stop the running wlsunset"
+        exit 0
+        ;;
 esac
 
-if ! command -v wlsunset >/dev/null 2>&1; then
-    echo "night-light: wlsunset is not installed" >&2
-    exit 1
-fi
+command -v wlsunset >/dev/null 2>&1 || die "wlsunset is not installed"
+case $NIGHT_LIGHT_TEMP in
+    ''|*[!0-9]*) die "NIGHT_LIGHT_TEMP must be a number (kelvin)" ;;
+esac
+in_range "$NIGHT_LIGHT_TEMP" 1000 6500 ||
+    die "NIGHT_LIGHT_TEMP must be between 1000 K and 6500 K"
 
+set --
 case $NIGHT_LIGHT in
     schedule)
+        valid_time "$NIGHT_LIGHT_START" ||
+            die "NIGHT_LIGHT_START must be HH:MM (24-hour), got '$NIGHT_LIGHT_START'"
+        valid_time "$NIGHT_LIGHT_END" ||
+            die "NIGHT_LIGHT_END must be HH:MM (24-hour), got '$NIGHT_LIGHT_END'"
+        _start_min=$(printf '%s' "$NIGHT_LIGHT_START" | awk -F: '{print $1 * 60 + $2}')
+        _end_min=$(printf '%s' "$NIGHT_LIGHT_END" | awk -F: '{print $1 * 60 + $2}')
+        [ "$_start_min" -ge "$_end_min" ] ||
+            die "night must begin in the evening and end in the morning (for example 20:00 to 06:00)"
         # wlsunset -S is SUNRISE (morning = END), -s is SUNSET (evening = START).
-        wlsunset -S "$NIGHT_LIGHT_END" -s "$NIGHT_LIGHT_START" -t "$NIGHT_LIGHT_TEMP" >/dev/null 2>&1 &
+        set -- -S "$NIGHT_LIGHT_END" -s "$NIGHT_LIGHT_START" -t "$NIGHT_LIGHT_TEMP"
         ;;
     on|always)
         # Day period compressed to 23:59->00:00 so it is night all day.
-        wlsunset -S 23:59 -s 00:00 -t "$NIGHT_LIGHT_TEMP" >/dev/null 2>&1 &
+        set -- -S 23:59 -s 00:00 -t "$NIGHT_LIGHT_TEMP"
         ;;
     *)
         # auto | true | anything else: solar times from coordinates.
+        [ -z "${NIGHT_LIGHT_LAT:-}" ] || in_range "$NIGHT_LIGHT_LAT" -90 90 ||
+            die "NIGHT_LIGHT_LAT must be between -90 and 90, got '$NIGHT_LIGHT_LAT'"
+        [ -z "${NIGHT_LIGHT_LON:-}" ] || in_range "$NIGHT_LIGHT_LON" -180 180 ||
+            die "NIGHT_LIGHT_LON must be between -180 and 180, got '$NIGHT_LIGHT_LON'"
         resolve_coords
-        if [ -n "${NIGHT_LIGHT_LAT:-}" ] && [ -n "${NIGHT_LIGHT_LON:-}" ]; then
-            wlsunset -l "$NIGHT_LIGHT_LAT" -L "$NIGHT_LIGHT_LON" -t "$NIGHT_LIGHT_TEMP" >/dev/null 2>&1 &
-        else
-            echo "night-light: auto needs coordinates (NIGHT_LIGHT_LAT/LON in session.local.env) or a timezone found in zone.tab" >&2
-            exit 1
+        if [ -z "${NIGHT_LIGHT_LAT:-}" ] || [ -z "${NIGHT_LIGHT_LON:-}" ]; then
+            die "auto needs coordinates (NIGHT_LIGHT_LAT/LON in session.local.env) or a timezone found in zone.tab"
         fi
+        in_range "$NIGHT_LIGHT_LAT" -90 90 ||
+            die "NIGHT_LIGHT_LAT must be between -90 and 90, got '$NIGHT_LIGHT_LAT'"
+        in_range "$NIGHT_LIGHT_LON" -180 180 ||
+            die "NIGHT_LIGHT_LON must be between -180 and 180, got '$NIGHT_LIGHT_LON'"
+        set -- -l "$NIGHT_LIGHT_LAT" -L "$NIGHT_LIGHT_LON" -t "$NIGHT_LIGHT_TEMP"
         ;;
 esac
+
+# 2. Replace the running instance in a new session, detached from the
+#    terminal/TUI, then verify it survived startup.
+stop_wlsunset || die "could not stop the previous wlsunset"
+_errlog=$(mktemp "${TMPDIR:-/tmp}/night-light.XXXXXX" 2>/dev/null) || _errlog=/dev/null
+if command -v setsid >/dev/null 2>&1; then
+    setsid wlsunset "$@" >"$_errlog" 2>&1 </dev/null &
+elif command -v nohup >/dev/null 2>&1; then
+    nohup wlsunset "$@" >"$_errlog" 2>&1 </dev/null &
+else
+    wlsunset "$@" >"$_errlog" 2>&1 </dev/null &
+fi
+_started=0
+_i=0
+while [ "$_i" -lt 10 ]; do
+    if pgrep -u "$_uid" -x wlsunset >/dev/null 2>&1; then
+        _started=1
+        break
+    fi
+    _i=$((_i + 1))
+    sleep 0.1
+done
+if [ "$_started" != 1 ]; then
+    _err=$(cat "$_errlog" 2>/dev/null || true)
+    [ "$_errlog" = /dev/null ] || rm -f "$_errlog"
+    die "${_err:-wlsunset exited immediately (is WAYLAND_DISPLAY set?)}"
+fi
+[ "$_errlog" = /dev/null ] || rm -f "$_errlog"
 exit 0
