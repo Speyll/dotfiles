@@ -7,10 +7,9 @@ scaling=fill
 font=Sans
 font-size=16
 
-# Password indicator: minimal translucent disc, visible when idle.
+# Password indicator: minimal translucent disc, shown while typing.
 indicator-radius=88
 indicator-thickness=6
-indicator-idle-visible
 inside-color=2b2c33cc
 inside-clear-color=2b2c33cc
 inside-ver-color=2b2c33cc

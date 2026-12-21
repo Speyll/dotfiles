@@ -10,7 +10,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # Keep screenshot/image work bounded so a stuck helper cannot block locking.
 bounded() {
     if have timeout; then
-        timeout 1 "$@"
+        timeout 2 "$@"
     else
         "$@"
     fi
@@ -45,11 +45,13 @@ if [ -n "$outputs" ] && have grim && [ -n "$img_tool" ] &&
         raw="$work/raw-$safe.png"
         img="$work/lock-$safe.png"
         (
+            # Capture small and let swaylock scale it: the blur hides the
+            # low resolution, and this keeps locking cheap on slow machines.
             # Tint matches the swaylock background colour in swaylock/config.
             if bounded grim -s 0.25 -o "$out" "$raw" 2>/dev/null &&
                 bounded "$img_tool" "$raw" -blur 0x4 \
                     -modulate 68,65,100 -fill '#222329' -colorize 32% \
-                    -scale 400% "$img" 2>/dev/null; then
+                    "$img" 2>/dev/null; then
                 rm -f "$raw"
             else
                 rm -f "$raw" "$img"
