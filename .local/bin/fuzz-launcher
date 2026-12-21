@@ -22,18 +22,10 @@ launch() {
 }
 
 # --- Menu Handlers ---
-handle_conn() {
-    case "$(show_menu "󰈀 Network\n Bluetooth" 14 2)" in
-        "󰈀 Network")   launch foot -T "Network Manager" -e nmtui ;;
-        " Bluetooth") launch foot -T "Bluetooth Manager" -e bluetui ;;
-    esac
-}
-
 handle_utils() {
-    case "$(show_menu "📺 Youtube\n💻 Streaming\n🌐 Network\n🔢 Calc\n⚙️ Run\n⌨️ Keyboard" 20 6)" in
+    case "$(show_menu "📺 Youtube\n🖼️ Reroll\n🔢 Calc\n⚙️ Run\n⌨️ Keyboard" 14 5)" in
         "📺 Youtube")   launch yt-search ;;
-        "💻 Streaming") exec_streaming ;;
-        "🌐 Network")   handle_conn ;;
+        "🖼️ Reroll")    "$HOME/.local/bin/autostart-wallpaper" >/dev/null 2>&1 & ;;
         "🔢 Calc")      exec_calc ;;
         "⚙️ Run")       exec_run ;;
         "⌨️ Keyboard")  toggle_keyboard ;;
@@ -41,7 +33,7 @@ handle_utils() {
 }
 
 handle_power() {
-    case "$(show_menu " Shutdown\n Suspend\n Reboot\n Lock" 11 4)" in
+    case "$(show_menu " Shutdown\n Suspend\n Reboot\n Lock" 10 4)" in
         " Shutdown") exec systemctl poweroff ;;
         " Suspend")  exec systemctl suspend ;;
         " Reboot")   exec systemctl reboot ;;
@@ -50,26 +42,6 @@ handle_power() {
 }
 
 # --- Utility Functions ---
-exec_streaming() {
-    platform=$(show_menu " Media\n Twitch" 9 2)
-    [ -z "$platform" ] && exit 0
-
-    if [ "$platform" = " Media" ]; then
-        link=$(wl-paste)
-    elif [ "$platform" = " Twitch" ]; then
-        channel=$(fuzzel -d -p "Twitch channel: " -f "$FONT" -w 40 -l 0 -a "$ALIGN" </dev/null)
-        [ -z "$channel" ] && exit 0
-        link="https://twitch.tv/$channel"
-    else
-        exit 1
-    fi
-
-    case "$(show_menu " Video\n Audio" 9 2)" in
-        " Video") exec mpv --pause=no "$link" ;;
-        " Audio") exec foot -T "MPV Terminal" -e mpv --pause=no --no-video --volume=100 "$link" ;;
-    esac
-}
-
 exec_calc() {
     last=""
     while :; do
@@ -105,7 +77,7 @@ toggle_keyboard() {
 }
 
 # --- Main Logic Pipeline ---
-case "$(show_menu "🖥️ Terminal\n🗃️ Explorer\n🧰 Utils\n⚙️ Settings\n🔌 Power" 20 5)" in
+case "$(show_menu "🖥️ Terminal\n🗃️ Explorer\n🧰 Utils\n⚙️ Settings\n🔌 Power" 14 5)" in
     "🖥️ Terminal") launch footclient ;;
     "🗃️ Explorer") launch pcmanfm-qt ;;
     "🧰 Utils") handle_utils ;;

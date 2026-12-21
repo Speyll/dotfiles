@@ -8,7 +8,6 @@ CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/session.env"
 [ -f "$CONFIG" ] && . "$CONFIG" || exit 1
 LOCAL_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/session.local.env"
 [ -f "$LOCAL_ENV" ] && . "$LOCAL_ENV"
-WAYBAR_STYLE=${WAYBAR_STYLE:-none}
 AUDIO=${AUDIO:-false}
 
 LOG="${LOG:-${XDG_CACHE_HOME:-$HOME/.cache}/autostart.log}"
@@ -124,8 +123,8 @@ fi
 # Idle management: dim, lock (swaylock), monitors off. Config: ~/.config/swayidle/config
 have swayidle && swayidle -w &
 
-if [ "$WAYBAR_STYLE" != "none" ] && have waybar; then
-    waybar -c "$HOME/.config/waybar/$WAYBAR_STYLE-config" -s "$HOME/.config/waybar/style.css" &
+if have waybar; then
+    waybar -c "$HOME/.config/waybar/notch-config" -s "$HOME/.config/waybar/style.css" &
 fi
 
 have openrgb && openrgb --profile pureWhite &

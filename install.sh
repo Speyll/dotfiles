@@ -476,12 +476,6 @@ check_one() { # rel -> 0 ok, 1 differs
         info "MISSING  $rel"
         return 1
     fi
-    # style.css is the UI-selected position copy (Bar > Position writes it);
-    # coherence with the deployed bar config's position is checked by
-    # check_style_coherence instead of a byte compare against the repo copy.
-    if [ "$rel" = ".config/waybar/style.css" ]; then
-        return 0
-    fi
     if is_template_file "$rel"; then
         tmp=$(mktemp "${TMPDIR:-/tmp}/dotfiles.XXXXXX")
         render_template "$rel" "$tmp"
@@ -556,44 +550,6 @@ check_fragment() {
     rm -rf "$scratch"
 }
 
-check_style_coherence() {
-    deployed_style=$DEST_HOME/.config/waybar/style.css
-    [ -f "$deployed_style" ] || return 0 # MISSING already reported by check_one
-    [ -f "$DEST_HOME/.config/session.env" ] || return 0
-    style_name=$(sed -n 's/^WAYBAR_STYLE="\(.*\)"$/\1/p' "$DEST_HOME/.config/session.env" | head -n 1)
-    [ -n "$style_name" ] && [ "$style_name" != none ] || return 0
-    cfg=$DEST_HOME/.config/waybar/$style_name-config
-    [ -f "$cfg" ] || return 0
-    pos=$(awk '
-        function scan(line,   i, c) {
-            for (i = 1; i <= length(line); i++) {
-                c = substr(line, i, 1)
-                if (inblock) { if (c == "*" && substr(line, i + 1, 1) == "/") { inblock = 0; i++ } continue }
-                if (instr) { if (c == "\\") i++; else if (c == "\"") instr = 0; continue }
-                if (c == "\"") { instr = 1; continue }
-                if (c == "/" && substr(line, i + 1, 1) == "*") { inblock = 1; i++; continue }
-                if (c == "/") break
-                if (c == "{") depth++
-                else if (c == "}") depth--
-            }
-        }
-        {
-            t = $0; sub(/^[[:space:]]+/, "", t)
-            db = depth; was = inblock; scan($0)
-            if (db == 1 && !was && t ~ /^"position"[[:space:]]*:/) {
-                n = split(t, parts, "\"")
-                for (i = 1; i <= n; i++) if (parts[i] == "position") { print parts[i + 2]; exit }
-            }
-        }' "$cfg" 2>/dev/null)
-    [ -n "$pos" ] || return 0
-    want=$DEST_HOME/.config/waybar/style-$pos.css
-    [ -f "$want" ] || { info "SKIP style.css coherence (no stylesheet for position $pos)"; return 0; }
-    cmp -s "$deployed_style" "$want" || {
-        info "DIFFERS  .config/waybar/style.css (not the $pos stylesheet for $style_name)"
-        failures=$((failures + 1))
-    }
-}
-
 # --- Main -------------------------------------------------------------------
 
 if [ "$DOCTOR" = 1 ] && [ "$DEPS" = 1 ]; then
@@ -646,7 +602,6 @@ done < "$list"
 if [ "$CHECK" = 1 ]; then
     check_firefox
     check_fragment
-    check_style_coherence
     if [ "$failures" = 0 ]; then
         info "check: $DEST_HOME is in sync with $SRC_DIR ($skipped excluded files not checked)"
         exit 0

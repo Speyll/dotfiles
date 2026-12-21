@@ -15,7 +15,7 @@ Most of the setup follows **Porcelain**, It gives the desktop a consistent look 
 | Compositor | Niri |
 | Terminal | Foot |
 | Shell | Bash |
-| Bar | Waybar (`WAYBAR_STYLE` in `session.env`) |
+| Bar | Waybar |
 | Launcher | Fuzzel |
 | Notifications | fnott |
 | Editor | Neovim |
@@ -51,7 +51,7 @@ No dotfiles manager. The repository mirrors `$HOME`. Run `./install.sh` to deplo
 
 To launch niri I use `start-comp` (see `~/.local/bin/start-comp`). It regenerates `~/.config/niri/session.kdl` from `session.env` at login, so hand-edits to `session.env` are picked up without running the settings UI. That fragment is machine-generated and untracked; `config.kdl` includes it optionally, so a fresh clone still starts on niri defaults.
 
-Session settings (wallpaper, bar, cursor, keyboard, audio, night light, network, bluetooth) live in `.config/session.env`. Edit that file directly or run `speshell-settings` (also in the `fuzz-launcher` menu, `Mod+Shift+Return`): the terminal UI writes the same file and can apply most changes live. 
+Session settings (wallpaper, cursor, keyboard, audio, night light, network, bluetooth) live in `.config/session.env`. Edit that file directly or run `speshell-settings` (also in the `fuzz-launcher` menu, `Mod+Shift+Return`): the terminal UI writes the same file and can apply most changes live. 
 
 Check the machine-specific paths before copying, especially monitor names, the headphone EQ profile path, the wallpaper folder, night-light mode/temperature in `session.env` and coordinates in `session.local.env`.
 

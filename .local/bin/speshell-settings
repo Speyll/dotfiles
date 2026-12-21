@@ -13,11 +13,10 @@ set -uo pipefail
 
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/session.env"
 LOCAL_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/session.local.env"
-WAYBAR_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/waybar"
 NIRI_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/niri"
 FRAGMENT="$NIRI_DIR/session.kdl"
 
-KEYS="WALLPAPER_MODE VIDEO_FALLBACK_PREFERENCE WALLPAPER_DIR WAYBAR_STYLE CURSOR CURSOR_SIZE XKB_LAYOUT XKB_OPTIONS AUDIO NIGHT_LIGHT NIGHT_LIGHT_TEMP NIGHT_LIGHT_START NIGHT_LIGHT_END NIGHT_LIGHT_LAT NIGHT_LIGHT_LON"
+KEYS="WALLPAPER_MODE VIDEO_FALLBACK_PREFERENCE WALLPAPER_DIR CURSOR CURSOR_SIZE XKB_LAYOUT XKB_OPTIONS AUDIO NIGHT_LIGHT NIGHT_LIGHT_TEMP NIGHT_LIGHT_START NIGHT_LIGHT_END NIGHT_LIGHT_LAT NIGHT_LIGHT_LON"
 
 # --- State -----------------------------------------------------------------
 
@@ -28,7 +27,6 @@ load() {
     WALLPAPER_MODE=${WALLPAPER_MODE:-swaybg-local}
     VIDEO_FALLBACK_PREFERENCE=${VIDEO_FALLBACK_PREFERENCE:-still}
     WALLPAPER_DIR=${WALLPAPER_DIR:-${XDG_PICTURES_DIR:-$HOME/Pictures}/walls}
-    WAYBAR_STYLE=${WAYBAR_STYLE:-none}
     CURSOR=${CURSOR:-Adwaita}
     CURSOR_SIZE=${CURSOR_SIZE:-24}
     XKB_LAYOUT=${XKB_LAYOUT:-us}
@@ -170,17 +168,6 @@ apply_cursor() {
     return 0
 }
 
-restart_waybar() {
-    local config="$WAYBAR_DIR/$WAYBAR_STYLE-config"
-    if [ "$WAYBAR_STYLE" != none ]; then
-        command -v waybar >/dev/null 2>&1 || { errbox "Waybar is not installed."; return 1; }
-        [ -f "$config" ] || { errbox "Missing bar config: $config"; return 1; }
-    fi
-    pkill -x waybar 2>/dev/null
-    [ "$WAYBAR_STYLE" = none ] && return 0
-    detach waybar -c "$config" -s "$WAYBAR_DIR/style.css"
-}
-
 apply_wallpaper() {
     if [ -z "${WAYLAND_DISPLAY:-}" ]; then
         errbox "Not in a Wayland session; the wallpaper will apply at next login."
@@ -233,10 +220,6 @@ label_fallback() {
         video) echo "Prefer video" ;;
         *)     echo "$1" ;;
     esac
-}
-
-label_bar() {
-    [ "$1" = none ] && echo "Disabled" || printf '%s\n' "${1^}"
 }
 
 label_layout() {
@@ -436,15 +419,6 @@ list_cursor_themes() {
     done | sort -u
 }
 
-list_bar_styles() {
-    local f
-    for f in "$WAYBAR_DIR"/*-config; do
-        [ -f "$f" ] || continue
-        f=${f##*/}
-        printf '%s\n' "${f%-config}"
-    done | sort -u
-}
-
 member() {
     local needle=$1 item
     shift
@@ -496,560 +470,6 @@ pick_wallpaper_dir() {
         fi
     fi
     update WALLPAPER_DIR "$expanded"
-}
-
-# --- Bar config editing ------------------------------------------------------
-# The selected style's config is edited in place (position line, module
-# arrays). Every rewrite first saves a backup in the cache dir, writes via
-# temp file, and only then restarts the bar.
-
-bar_config() {
-    printf '%s/%s-config' "$WAYBAR_DIR" "$WAYBAR_STYLE"
-}
-
-# Depth-aware scan shared by the bar helpers below: tracks brace depth
-# while skipping strings and // /* */ comments (state persists per run).
-# Awk snippet defining scan() — identical in each helper by design.
-
-bar_position() {
-    [ "$WAYBAR_STYLE" = none ] && return 0
-    awk '
-        function scan(line,   i, c) {
-            for (i = 1; i <= length(line); i++) {
-                c = substr(line, i, 1)
-                if (inblock) { if (c == "*" && substr(line, i + 1, 1) == "/") { inblock = 0; i++ } continue }
-                if (instr) { if (c == "\\") i++; else if (c == "\"") instr = 0; continue }
-                if (c == "\"") { instr = 1; continue }
-                if (c == "/" && substr(line, i + 1, 1) == "*") { inblock = 1; i++; continue }
-                if (c == "/") break
-                if (c == "{") depth++
-                else if (c == "}") depth--
-            }
-        }
-        {
-            t = $0; sub(/^[[:space:]]+/, "", t)
-            db = depth; was = inblock; scan($0)
-            if (db == 1 && !was && t ~ /^"position"[[:space:]]*:/) {
-                n = split(t, parts, "\"")
-                for (i = 1; i <= n; i++) if (parts[i] == "position") { print parts[i + 2]; exit }
-            }
-        }
-    ' "$(bar_config)" 2>/dev/null
-}
-
-# Guard for bar_set_position: prints "<heightCount> <widthCount>" (top-level
-# only) and exits 0 only when the config shape is safely rewriteable:
-# exactly one standalone top-level "position" line, optional standalone
-# top-level height/width lines (at most one each), and none of them the
-# last top-level property when a delete/insert would break comma syntax.
-bar_guard_config() { # $1 = cfg, $2 = requested position
-    awk -v pos="$2" '
-        function scan(line,   i, c) {
-            for (i = 1; i <= length(line); i++) {
-                c = substr(line, i, 1)
-                if (inblock) { if (c == "*" && substr(line, i + 1, 1) == "/") { inblock = 0; i++ } continue }
-                if (instr) { if (c == "\\") i++; else if (c == "\"") instr = 0; continue }
-                if (c == "\"") { instr = 1; continue }
-                if (c == "/" && substr(line, i + 1, 1) == "*") { inblock = 1; i++; continue }
-                if (c == "/") break
-                if (c == "{") depth++
-                else if (c == "}") depth--
-            }
-        }
-        function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
-        {
-            t = trim($0); db = depth; was = inblock; scan($0)
-            # Root close reached even when } is not the first token (e.g.
-            # after a /* */ comment on the same line): pending key was last.
-            if (db == 1 && depth == 0 && pending != "") { last[pending] = 1; pending = "" }
-            if (was || t ~ /^\/\//) next
-            if (db != 1) next
-            if (t ~ /^\}/) { if (pending != "") last[pending] = 1; pending = ""; next }
-            if (match(t, /^"(position|height|width)"/)) {
-                key = substr(t, 2, RLENGTH - 2)
-                counts[key]++
-                pending = key
-                if (t !~ /^"(position|height|width)"[[:space:]]*:[[:space:]]*("[^"]*"|[0-9]+)[[:space:]]*,?[[:space:]]*(\/\/.*)?$/) bad = 1
-            } else if (t ~ /^"/) {
-                pending = "__other__"
-            }
-        }
-        END {
-            if (bad || counts["position"] != 1) exit 1
-            if (counts["height"] > 1 || counts["width"] > 1) exit 1
-            if (last["position"]) exit 1
-            if ((pos == "left" || pos == "right") && last["height"]) exit 1
-            if ((pos == "top" || pos == "bottom") && last["width"]) exit 1
-            printf "%d %d", counts["height"] + 0, counts["width"] + 0
-        }
-    ' "$1" 2>/dev/null
-}
-
-bar_apply_stylesheet() { # $1 = position, $2 = backup dir (optional, for restore)
-    local src="$WAYBAR_DIR/style-$1.css"
-    [ -f "$src" ] || { errbox "Missing bar stylesheet: $src"; return 1; }
-    if ! cat "$src" > "$WAYBAR_DIR/style.css"; then
-        # Mid-write failure (e.g. ENOSPC) may have truncated style.css.
-        if [ -n "${2:-}" ] && [ -f "$2/waybar-style.css.bak" ]; then
-            cat "$2/waybar-style.css.bak" > "$WAYBAR_DIR/style.css" 2>/dev/null
-        fi
-        errbox "Could not write $WAYBAR_DIR/style.css"
-        return 1
-    fi
-}
-
-bar_sync_style() { # align style.css with the selected style's position
-    local pos backup_dir
-    [ "$WAYBAR_STYLE" = none ] && return 0
-    pos=$(bar_position)
-    [ -n "$pos" ] || { errbox "No top-level position in this bar config; stylesheet unchanged."; return 1; }
-    backup_dir="${XDG_CACHE_HOME:-$HOME/.cache}"
-    mkdir -p "$backup_dir" || { errbox "Could not create the backup directory $backup_dir; stylesheet unchanged."; return 1; }
-    if [ -f "$WAYBAR_DIR/style.css" ]; then
-        cp "$WAYBAR_DIR/style.css" "$backup_dir/waybar-style.css.bak" ||
-            { errbox "Could not back up the stylesheet; not changing it."; return 1; }
-    fi
-    bar_apply_stylesheet "$pos" "$backup_dir"
-}
-
-bar_rollback_files() { # $1 = cfg, $2 = backup_dir, $3 = style backup exists (0/1)
-    cat "$2/waybar-$WAYBAR_STYLE.bak" > "$1" 2>/dev/null
-    if [ "$3" = 1 ]; then
-        cat "$2/waybar-style.css.bak" > "$WAYBAR_DIR/style.css" 2>/dev/null
-    else
-        rm -f "$WAYBAR_DIR/style.css"
-    fi
-}
-
-bar_set_position() { # $1 = top|bottom|left|right
-    local cfg tmp backup_dir counts has_height has_width changed=0 style_bak=0
-    [ "$WAYBAR_STYLE" = none ] && { errbox "Choose a bar style first."; return 1; }
-    cfg=$(bar_config)
-    [ -f "$cfg" ] || { errbox "Missing bar config: $cfg"; return 1; }
-    [ -f "$WAYBAR_DIR/style-$1.css" ] || { errbox "Missing bar stylesheet: $WAYBAR_DIR/style-$1.css"; return 1; }
-    counts=$(bar_guard_config "$cfg" "$1") || {
-        errbox "This bar config's top-level position/height/width layout is not in the standalone line shape the settings UI rewrites safely. Edit it by hand."
-        return 1
-    }
-    has_height=${counts%% *}
-    has_width=${counts##* }
-    backup_dir="${XDG_CACHE_HOME:-$HOME/.cache}"
-    mkdir -p "$backup_dir" || { errbox "Could not create the backup directory $backup_dir; bar config unchanged."; return 1; }
-    cp "$cfg" "$backup_dir/waybar-$WAYBAR_STYLE.bak" ||
-        { errbox "Could not back up the bar config; not changing it."; return 1; }
-    if [ -f "$WAYBAR_DIR/style.css" ]; then
-        cp "$WAYBAR_DIR/style.css" "$backup_dir/waybar-style.css.bak" ||
-            { errbox "Could not back up the stylesheet; not changing it."; return 1; }
-        style_bak=1
-    fi
-    # Stylesheet first (checked); config second, with rollback on failure.
-    if ! cmp -s "$WAYBAR_DIR/style-$1.css" "$WAYBAR_DIR/style.css" 2>/dev/null; then
-        bar_apply_stylesheet "$1" "$backup_dir" || return 1
-        changed=1
-    fi
-    tmp=$(mktemp "${cfg}.XXXXXX") || { bar_rollback_files "$cfg" "$backup_dir" "$style_bak"; return 1; }
-    if ! awk -v pos="$1" -v has_h="$has_height" -v has_w="$has_width" '
-        function scan(line,   i, c) {
-            for (i = 1; i <= length(line); i++) {
-                c = substr(line, i, 1)
-                if (inblock) { if (c == "*" && substr(line, i + 1, 1) == "/") { inblock = 0; i++ } continue }
-                if (instr) { if (c == "\\") i++; else if (c == "\"") instr = 0; continue }
-                if (c == "\"") { instr = 1; continue }
-                if (c == "/" && substr(line, i + 1, 1) == "*") { inblock = 1; i++; continue }
-                if (c == "/") break
-                if (c == "{") depth++
-                else if (c == "}") depth--
-            }
-        }
-        function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
-        {
-            t = trim($0); db = depth; was = inblock; scan($0)
-            if (db == 1 && !was && t ~ /^"position"[[:space:]]*:/) {
-                line = $0
-                sub(/"position"[[:space:]]*:[[:space:]]*"[^"]*"/, "\"position\": \"" pos "\"", line)
-                print line
-                if ((pos == "top" || pos == "bottom") && !has_h) print "    \"height\": 26,"
-                if ((pos == "left" || pos == "right") && !has_w) print "    \"width\": 34,"
-                next
-            }
-            if (db == 1 && !was && (pos == "left" || pos == "right") && t ~ /^"width"[[:space:]]*:/) {
-                line = $0
-                sub(/"width"[[:space:]]*:[[:space:]]*("[^"]*"|[0-9]+)/, "\"width\": 34", line)
-                print line; next
-            }
-            if (db == 1 && !was && (pos == "left" || pos == "right") && t ~ /^"height"[[:space:]]*:/) next
-            if (db == 1 && !was && (pos == "top" || pos == "bottom") && t ~ /^"width"[[:space:]]*:/) next
-            print
-        }
-    ' "$cfg" > "$tmp"; then
-        rm -f "$tmp"
-        bar_rollback_files "$cfg" "$backup_dir" "$style_bak"
-        errbox "Bar config rewrite failed; previous config and stylesheet restored."
-        return 1
-    fi
-    if ! cmp -s "$tmp" "$cfg"; then
-        if ! cat "$tmp" > "$cfg"; then
-            rm -f "$tmp"
-            bar_rollback_files "$cfg" "$backup_dir" "$style_bak"
-            errbox "Could not write the bar config; previous config and stylesheet restored."
-            return 1
-        fi
-        changed=1
-    fi
-    rm -f "$tmp"
-    if [ "$(bar_position)" != "$1" ]; then
-        bar_rollback_files "$cfg" "$backup_dir" "$style_bak"
-        errbox "No recognizable top-level \"position\" key found in this bar config; previous config and stylesheet restored."
-        return 1
-    fi
-    [ "$changed" = 1 ] && restart_waybar
-    return 0
-}
-
-# Toggleable widgets: module-id|label. Ids are Waybar module names; the
-# launcher is the custom/launcher module in notch-config.
-BAR_WIDGETS=(
-    "clock|Clock"
-    "tray|Tray"
-    "battery|Battery"
-    "wireplumber|Audio"
-    "custom/launcher|Launcher"
-)
-
-bar_module_group() { # $1 = module id -> left|center|right|"" (first match wins, like niri outputs)
-    awk -v m="$1" '
-        function scan(line,   i, c) {
-            for (i = 1; i <= length(line); i++) {
-                c = substr(line, i, 1)
-                if (inblock) { if (c == "*" && substr(line, i + 1, 1) == "/") { inblock = 0; i++ } continue }
-                if (instr) { if (c == "\\") i++; else if (c == "\"") instr = 0; continue }
-                if (c == "\"") { instr = 1; continue }
-                if (c == "/" && substr(line, i + 1, 1) == "*") { inblock = 1; i++; continue }
-                if (c == "/") break
-                if (c == "{") depth++
-                else if (c == "}") depth--
-            }
-        }
-        function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
-        {
-            line = $0; db = depth; was = inblock; scan(line)
-            if (was || inblock) next
-            sub(/\/\/.*/, "", line)
-            t = trim(line)
-            if (db == 1 && match(t, /^"modules-(left|center|right)"/)) {
-                cur = substr(t, RSTART + 9, RLENGTH - 10); next
-            }
-            if (cur && t ~ /^\]/) cur = ""
-            else if (cur && index(line, "\"" m "\"")) { print cur; exit }
-        }
-    ' "$(bar_config)" 2>/dev/null
-}
-
-# Strict shape check for the modules arrays the toggle rewrite can handle
-# safely (rc 0 = supported). Character scanner (string/block-comment/line-
-# comment aware, brace depth tracked): a string token whose decoded content
-# is modules-left|center|right at depth 1 followed by ':' is a key token.
-# Any key token not on a standalone `"modules-<g>": [` line (shared lines,
-# keys after `{`/`}`/`*/` on the same line, escaped keys, duplicate group
-# keys) rejects the config as unsupported, as do: single-line arrays,
-# content after `[` (except a // comment), `]` not first on its line,
-# blank lines and any comments inside arrays, unclosed arrays/comments.
-# Commented-out array blocks outside arrays are ignored for detection.
-bar_validate_arrays() {
-    awk '
-        function hexval(h,   v, i, d) {
-            v = 0
-            for (i = 1; i <= length(h); i++) {
-                d = index("0123456789abcdef", tolower(substr(h, i, 1))) - 1
-                if (d < 0) return -1
-                v = v * 16 + d
-            }
-            return v
-        }
-        function scanline(line,   i, c, nx, hv, j, a) {
-            for (i = 1; i <= length(line); i++) {
-                c = substr(line, i, 1)
-                if (inblock) {
-                    if (c == "*" && substr(line, i + 1, 1) == "/") { inblock = 0; i++ }
-                    continue
-                }
-                if (instr) {
-                    if (c == "\\") {
-                        nx = substr(line, i + 1, 1)
-                        if (nx == "u") {
-                            hv = hexval(substr(line, i + 2, 4))
-                            if (hv >= 0) tk = tk sprintf("%c", hv)
-                            i += 5
-                        } else { tk = tk nx; i++ }
-                        continue
-                    }
-                    if (c == "\"") {
-                        instr = 0
-                        if (depth == 1 && (tk == "modules-left" || tk == "modules-center" || tk == "modules-right")) {
-                            # Colon, comment, CR or EOL after the token all
-                            # make it a key candidate: the standalone-shape
-                            # check below then decides accept vs reject.
-                            # (Value tokens are followed by , or } instead.)
-                            after = ""
-                            for (j = i + 1; j <= length(line); j++) {
-                                a = substr(line, j, 1)
-                                if (a != " " && a != "\t" && a != "\r") { after = a; break }
-                            }
-                            if (after == ":" || after == "/" || after == "") key_found = 1
-                        }
-                        tk = ""
-                        continue
-                    }
-                    tk = tk c
-                    continue
-                }
-                if (c == "\"") { instr = 1; tk = ""; continue }
-                if (c == "/" && substr(line, i + 1, 1) == "*") { inblock = 1; i++; continue }
-                if (c == "/") break
-                if (c == "{") depth++
-                else if (c == "}") depth--
-            }
-            instr = 0
-        }
-        function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
-        {
-            t = trim($0); key_found = 0; scanline($0)
-            if (cur) {
-                if (t == "") bad = 1
-                else if (index($0, "//") || index($0, "/*") || index($0, "*/")) bad = 1
-                else if (t ~ /^\]/) cur = ""
-                else if (index($0, "]") || index($0, "[")) bad = 1
-                next
-            }
-            if (key_found) {
-                if (t ~ /^"modules-(left|center|right)"[[:space:]]*:[[:space:]]\[[[:space:]]*(\/\/.*)?$/) {
-                    match(t, /^"modules-(left|center|right)"/)
-                    grp = substr(t, RSTART + 9, RLENGTH - 10)
-                    if (seen[grp]) bad = 1
-                    seen[grp] = 1
-                    cur = grp
-                } else bad = 1
-            }
-        }
-        END { exit (bad || cur || inblock) ? 1 : 0 }
-    ' "$1" 2>/dev/null
-}
-
-# True when a real (non-comment) "modules-<group>" key exists. Inline //
-# tails are stripped and /* */ blocks are skipped.
-bar_has_array() {
-    awk -v want="$1" '
-        function scan(line,   i, c) {
-            for (i = 1; i <= length(line); i++) {
-                c = substr(line, i, 1)
-                if (inblock) { if (c == "*" && substr(line, i + 1, 1) == "/") { inblock = 0; i++ } continue }
-                if (instr) { if (c == "\\") i++; else if (c == "\"") instr = 0; continue }
-                if (c == "\"") { instr = 1; continue }
-                if (c == "/" && substr(line, i + 1, 1) == "*") { inblock = 1; i++; continue }
-                if (c == "/") break
-                if (c == "{") depth++
-                else if (c == "}") depth--
-            }
-        }
-        function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
-        {
-            line = $0; db = depth; was = inblock; scan(line)
-            if (was || inblock) next
-            sub(/\/\/.*/, "", line)
-            t = trim(line)
-            if (db == 1 && match(t, /^"modules-(left|center|right)"/)) {
-                if (substr(t, RSTART + 9, RLENGTH - 10) == want) found = 1
-            }
-        }
-        END { exit(found ? 0 : 1) }
-    ' "$(bar_config)" 2>/dev/null
-}
-
-bar_set_module() { # $1 = module id, $2 = on|off|left|center|right
-    local cfg tmp backup_dir group_now target_group="" action
-    [ "$WAYBAR_STYLE" = none ] && { errbox "Choose a bar style first."; return 1; }
-    cfg=$(bar_config)
-    [ -f "$cfg" ] || { errbox "Missing bar config: $cfg"; return 1; }
-    if ! bar_validate_arrays "$cfg"; then
-        errbox "This bar config's module arrays are not in the line-per-module shape the settings UI rewrites safely. Edit it by hand."
-        return 1
-    fi
-    group_now=$(bar_module_group "$1")
-    case $2 in
-        off)
-            [ -n "$group_now" ] || { errbox "That widget is not on the bar."; return 1; }
-            action=remove ;;
-        on)
-            [ -z "$group_now" ] || return 0
-            # Default group: right if present, else centre, else left.
-            for _g in right center left; do
-                if bar_has_array "$_g"; then target_group=$_g; break; fi
-            done
-            unset _g
-            [ -n "$target_group" ] || { errbox "No modules-left/center/right array found in this bar config; edit it by hand."; return 1; }
-            action=add ;;
-        left|center|right)
-            [ "$group_now" = "$2" ] && return 0
-            bar_has_array "$2" || { errbox "No modules-$2 array in this bar config; edit it by hand."; return 1; }
-            target_group=$2
-            if [ -n "$group_now" ]; then action=move; else action=add; fi ;;
-        *)
-            errbox "Unknown widget placement: $2"
-            return 1 ;;
-    esac
-    backup_dir="${XDG_CACHE_HOME:-$HOME/.cache}"
-    mkdir -p "$backup_dir" || { errbox "Could not create the backup directory $backup_dir; bar config unchanged."; return 1; }
-    cp "$cfg" "$backup_dir/waybar-$WAYBAR_STYLE.bak" ||
-        { errbox "Could not back up the bar config; not changing it."; return 1; }
-    tmp=$(mktemp "${cfg}.XXXXXX") || return 1
-    if awk -v mod="$1" -v act="$action" -v tgt="$target_group" '
-        function scan(line,   i, c) {
-            for (i = 1; i <= length(line); i++) {
-                c = substr(line, i, 1)
-                if (inblock) { if (c == "*" && substr(line, i + 1, 1) == "/") { inblock = 0; i++ } continue }
-                if (instr) { if (c == "\\") i++; else if (c == "\"") instr = 0; continue }
-                if (c == "\"") { instr = 1; continue }
-                if (c == "/" && substr(line, i + 1, 1) == "*") { inblock = 1; i++; continue }
-                if (c == "/") break
-                if (c == "{") depth++
-                else if (c == "}") depth--
-            }
-        }
-        function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
-        { t = trim($0); db = depth; was = inblock; scan($0) }
-        /^[[:space:]]*\/\// { print; next }
-        was { print; next }
-        index($0, "/*") { print; next }
-        db == 1 && match(t, /^"modules-(left|center|right)"/) {
-            cur = substr(t, RSTART + 9, RLENGTH - 10)
-            held = ""; removed = 0; indent = "        "
-            print; next
-        }
-        cur {
-            t = trim($0)
-            if (t ~ /^\]/) {
-                if ((act == "add" || act == "move") && cur == tgt) {
-                    if (held != "") { if (held !~ /,$/) held = held ","; print held }
-                    print indent "\"" mod "\""
-                } else if (held != "") {
-                    if (removed) sub(/,$/, "", held)
-                    print held
-                }
-                cur = ""; held = ""; print; next
-            }
-            tt = t; gsub(/[[:space:]]/, "", tt)
-            if ((act == "remove" || act == "move") && (tt == "\"" mod "\"" || tt == "\"" mod "\",")) {
-                removed = 1; next
-            }
-            if (held != "") print held
-            held = $0
-            if (match($0, /^[[:space:]]*/)) indent = substr($0, RSTART, RLENGTH)
-            next
-        }
-        { print }
-    ' "$cfg" > "$tmp" && ! cmp -s "$tmp" "$cfg"; then
-        cat "$tmp" > "$cfg"
-        rm -f "$tmp"
-        restart_waybar
-        return 0
-    fi
-    rm -f "$tmp"
-    errbox "Nothing changed in the bar config."
-    return 1
-}
-
-bar_toggle_module() { # $1 = module id; on -> off, off -> on in the default group
-    if [ -n "$(bar_module_group "$1")" ]; then
-        bar_set_module "$1" off
-    else
-        bar_set_module "$1" on
-    fi
-}
-
-pick_bar() {
-    local sel styles=() args=() s
-    while IFS= read -r s; do styles+=("$s"); done < <(list_bar_styles)
-    args+=("none" "Disabled — no bar$(cur "$WAYBAR_STYLE" none)")
-    for s in "${styles[@]}"; do
-        args+=("$s" "${s^}$(cur "$WAYBAR_STYLE" "$s")")
-    done
-    member "$WAYBAR_STYLE" none "${styles[@]}" ||
-        args+=("$WAYBAR_STYLE" "${WAYBAR_STYLE^} (config missing)")
-    sel=$(ui "Bar style" --notags --menu \
-        "Choose a bar style.\nRestarting the bar applies the change immediately." \
-        14 76 8 "${args[@]}") || return 0
-    [ -n "$sel" ] || return 0
-    update WAYBAR_STYLE "$sel" || return 1
-    bar_sync_style || return 1
-    confirm "Restart the bar now?" && restart_waybar
-    return 0
-}
-
-pick_bar_widgets() {
-    local choice sel pair id label grp state args=()
-    while :; do
-        args=()
-        for pair in "${BAR_WIDGETS[@]}"; do
-            id=${pair%%|*}; label=${pair#*|}
-            grp=$(bar_module_group "$id")
-            if [ -n "$grp" ]; then state="On · $grp"; else state="Off"; fi
-            args+=("$id" "$label — $state")
-        done
-        choice=$(ui "Bar widgets" --notags --menu \
-            "Select a widget to toggle it, or move it between groups.\nA backup of the bar config is kept in the cache dir before every change." \
-            16 76 8 "${args[@]}" "back" "Back") || return 0
-        case $choice in
-            back|"") return 0 ;;
-            *)
-                grp=$(bar_module_group "$choice")
-                if [ -z "$grp" ]; then
-                    bar_toggle_module "$choice"
-                else
-                    sel=$(ui "Widget position" --notags --menu \
-                        "This widget is in the $grp group. Move it, or turn it off." \
-                        13 60 4 \
-                        "left"   "Move to left$(cur "$grp" left)" \
-                        "center" "Move to center$(cur "$grp" center)" \
-                        "right"  "Move to right$(cur "$grp" right)" \
-                        "off"    "Turn off") || continue
-                    [ -n "$sel" ] && bar_set_module "$choice" "$sel"
-                fi
-                ;;
-        esac
-    done
-}
-
-pick_bar_position() {
-    local sel cur
-    [ "$WAYBAR_STYLE" = none ] && { errbox "Choose a bar style first."; return 1; }
-    cur=$(bar_position)
-    sel=$(ui "Bar position" --notags --menu \
-        "Which screen edge should the bar sit on?\nAlso switches the bar stylesheet to match the edge." \
-        13 60 4 \
-        "top"    "Top$(cur "$cur" top)" \
-        "bottom" "Bottom$(cur "$cur" bottom)" \
-        "left"   "Left$(cur "$cur" left)" \
-        "right"  "Right$(cur "$cur" right)") || return 0
-    [ -n "$sel" ] && bar_set_position "$sel"
-}
-
-pick_bar_page() {
-    local choice
-    while :; do
-        choice=$(ui "Bar" --notags --menu \
-            "Bar style, position and widgets." \
-            14 76 4 \
-            "style"    "Style — $(label_bar "$WAYBAR_STYLE")" \
-            "position" "Position — $(if [ "$WAYBAR_STYLE" = none ]; then echo Disabled; else bar_position; fi)" \
-            "widgets"  "Widgets — toggle clock, tray, battery…" \
-            "back"     "Back") || return 0
-        case $choice in
-            style)    pick_bar ;;
-            position) pick_bar_position ;;
-            widgets)  pick_bar_widgets ;;
-            *)        return 0 ;;
-        esac
-    done
 }
 
 pick_wallpaper_page() {
@@ -1217,11 +637,10 @@ pick_night_light() {
 
 apply_all() {
     apply_cursor
-    restart_waybar
     apply_wallpaper
     apply_night_light
     ui "Apply" --msgbox \
-        "Applied.\n\nCursor, bar and night light are live. The wallpaper is being switched in the background." \
+        "Applied.\n\nCursor and night light are live. The wallpaper is being switched in the background." \
         11 70
 }
 
@@ -1230,9 +649,8 @@ main_menu() {
     while :; do
         choice=$(ui "Overview" --notags --menu \
             "Session settings — saved immediately and kept for future sessions." \
-            18 76 10 \
+            18 76 9 \
             "wallpaper" "$(printf '%-18s %s' 'Wallpaper' "$(label_mode "$WALLPAPER_MODE")")" \
-            "bar"       "$(printf '%-18s %s' 'Bar' "$(label_bar "$WAYBAR_STYLE")")" \
             "cursor"    "$(printf '%-18s %s' 'Cursor' "$CURSOR · ${CURSOR_SIZE} px")" \
             "keyboard"  "$(printf '%-18s %s' 'Keyboard' "$(label_layout "$XKB_LAYOUT") · $(label_options "$XKB_OPTIONS")")" \
             "audio"     "$(printf '%-18s %s' 'Audio' "$(label_onoff "$AUDIO")")" \
@@ -1243,7 +661,6 @@ main_menu() {
             "quit"      "Exit") || break
         case $choice in
             wallpaper) pick_wallpaper_page ;;
-            bar)       pick_bar_page ;;
             cursor)    pick_cursor ;;
             keyboard)  pick_keyboard ;;
             audio)     pick_audio_page ;;
@@ -1264,7 +681,7 @@ Usage: speshell-settings [option]
 
   (no option)      open the settings menu
   --dump           print the stored values
-  --apply          apply wallpaper, bar, cursor and night light now
+  --apply          apply wallpaper, cursor and night light now
   --set KEY VALUE  store one value (apply with --apply)
   --sync           regenerate ~/.config/niri/session.kdl from the stored
                    values (start-comp runs this at login; usually not needed)
@@ -1285,7 +702,7 @@ case ${1-} in
     '')         have_ui || { printf 'speshell-settings: whiptail is required for the menu.\n' >&2; exit 1; }
                 main_menu ;;
     --dump)     dump ;;
-    --apply)    apply_cursor; rc=$?; restart_waybar; apply_wallpaper; apply_night_light; exit $rc ;;
+    --apply)    apply_cursor; rc=$?; apply_wallpaper; apply_night_light; exit $rc ;;
     --set)      [ $# -eq 3 ] || { usage >&2; exit 2; }
                 update "$2" "$3"; exit $? ;;
     --sync)     niri_fragment; exit $? ;;
