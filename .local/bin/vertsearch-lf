@@ -29,6 +29,7 @@ find "$directory" -type f \( -name "*.mp4" -o -name "*.mkv" -o -name "*.avi" \) 
     absolute_path=$(realpath "$file")
     
     # Ensure proper quoting for comparison
+    # shellcheck disable=SC2199,SC2076  # literal substring match via spaced list
     if [[ ! " ${processed_files[@]} " =~ " ${absolute_path} " && ! " ${non_vertical_files[@]} " =~ " ${absolute_path} " ]]; then
         # Skip files that have already been symlinked in the cache directory
         if ! [[ -e "$cache_dir/$(basename "$file")" ]]; then
@@ -48,6 +49,7 @@ find "$directory" -type f \( -name "*.mp4" -o -name "*.mkv" -o -name "*.avi" \) 
             echo "Already linked (skipping): $file"
         fi
     else
+        # shellcheck disable=SC2199,SC2076
         if [[ " ${non_vertical_files[@]} " =~ " ${absolute_path} " ]]; then
             echo "Already checked and found non-vertical (skipping): $file"
         else

@@ -11,9 +11,8 @@
 #
 # Notes: edits the deployed tree ($XDG_CONFIG_HOME). With copy-mode installs,
 # re-running install.sh overwrites from the repo — run this with
-# XDG_CONFIG_HOME pointing at the repo's .config (or use --link installs) to
-# persist changes in the repo. Matches lower- and UPPERCASE hex forms;
-# mixed-case forms are missed. hyprlock's decimal rgb() accent is handled.
+# XDG_CONFIG_HOME pointing at the repo's .config to persist changes in the
+# repo. Matches lower- and UPPERCASE hex forms; mixed-case forms are missed.
 
 set -eu
 
@@ -82,7 +81,7 @@ $CONFIG_DIR/niri/layout.kdl
 $CONFIG_DIR/qt5ct/colors/porcelain.conf
 $CONFIG_DIR/qt6ct/colors/porcelain.conf
 $CONFIG_DIR/imv/config
-$CONFIG_DIR/hypr/hyprlock.conf
+$CONFIG_DIR/swaylock/config
 $CONFIG_DIR/nvim/lua/speyll/palette.lua
 $CONFIG_DIR/mozilla/firefox/chrome/userChrome.css
 $HOME/.local/bin/fuzz-launcher
@@ -107,26 +106,6 @@ for file in $files; do
     fi
     rm -f "$tmp"
 done
-
-# hyprlock expresses the accent as decimal rgb() (check_color).
-_rgb_of() { printf '%d' "0x$1"; }
-old_r=$(_rgb_of "${old%????}")
-old_g=$(_rgb_of "$(printf '%s' "$old" | cut -c3-4)")
-old_b=$(_rgb_of "${old##????}")
-new_r=$(_rgb_of "${new%????}")
-new_g=$(_rgb_of "$(printf '%s' "$new" | cut -c3-4)")
-new_b=$(_rgb_of "${new##????}")
-hyprlock_file=$CONFIG_DIR/hypr/hyprlock.conf
-if [ -f "$hyprlock_file" ]; then
-    tmp=$(mktemp "${TMPDIR:-/tmp}/porcelain-accent.XXXXXX")
-    if sed "s/rgb($old_r, $old_g, $old_b)/rgb($new_r, $new_g, $new_b)/g" "$hyprlock_file" > "$tmp" \
-        && ! cmp -s "$tmp" "$hyprlock_file"; then
-        cat "$tmp" > "$hyprlock_file"
-        printf 'updated %s (decimal accent)\n' "$hyprlock_file"
-        changed=$((changed + 1))
-    fi
-    rm -f "$tmp"
-fi
 
 cat <<EOF
 porcelain-accent: #$old -> #$new in $changed file(s)

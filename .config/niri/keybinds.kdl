@@ -1,7 +1,7 @@
 binds {
     // --- Application & System ---
     Mod+Return       { spawn "footclient"; }
-    Mod+Alt+L        { spawn "hyprlock"; }
+    Mod+Alt+L        { spawn "loginctl" "lock-session"; }
     F10              { spawn "replay-save"; }
 
     // --- Niri Session & Overview ---

@@ -1,0 +1,86 @@
+#!/bin/sh
+# shellcheck disable=SC1090  # session.env / session.local.env are resolved at runtime
+# Start the night light (wlsunset) from session.env, replacing any running
+# instance. One owner for the NIGHT_LIGHT* rules so autostart and
+# speshell-settings apply exactly the same behaviour.
+# Exits non-zero (with a message on stderr) when it could not start.
+
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/session.env"
+[ -f "$CONFIG" ] && . "$CONFIG"
+LOCAL_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/session.local.env"
+[ -f "$LOCAL_ENV" ] && . "$LOCAL_ENV"
+
+NIGHT_LIGHT=${NIGHT_LIGHT:-auto}
+NIGHT_LIGHT_TEMP=${NIGHT_LIGHT_TEMP:-4000}
+NIGHT_LIGHT_START=${NIGHT_LIGHT_START:-20:00}
+NIGHT_LIGHT_END=${NIGHT_LIGHT_END:-06:00}
+
+# Resolve NIGHT_LIGHT_LAT/LON when unset: derive them from the system
+# timezone via /usr/share/zoneinfo/zone.tab (offline; no IP geolocation).
+# Explicit values (session.local.env) always win. Leaves values empty when
+# no timezone/zone.tab is available.
+resolve_coords() {
+    [ -n "${NIGHT_LIGHT_LAT:-}" ] && [ -n "${NIGHT_LIGHT_LON:-}" ] && return 0
+    _rc_tz=""
+    _rc_link=$(readlink /etc/localtime 2>/dev/null || true)
+    case $_rc_link in
+        */zoneinfo/*) _rc_tz=${_rc_link##*/zoneinfo/} ;;
+    esac
+    if [ -z "$_rc_tz" ] && command -v timedatectl >/dev/null 2>&1; then
+        _rc_tz=$(timedatectl show -p Timezone --value 2>/dev/null || true)
+    fi
+    [ -n "$_rc_tz" ] && [ -f /usr/share/zoneinfo/zone.tab ] || return 0
+    _rc_coords=$(awk -v tz="$_rc_tz" '
+        function dec(v,   sign, n, d) {
+            sign = (substr(v, 1, 1) == "-") ? -1 : 1
+            n = length(v) - 1
+            d = n - 2 - (n >= 6 ? 2 : 0)
+            return sign * (substr(v, 2, d) + (substr(v, 2 + d, 2) + 0) / 60 + (n >= 6 ? substr(v, 4 + d, 2) + 0 : 0) / 3600)
+        }
+        $3 == tz || index("," $3 ",", "," tz ",") {
+            s = $2; p = 0
+            for (i = 2; i <= length(s); i++) {
+                c = substr(s, i, 1)
+                if (c == "+" || c == "-") { p = i; break }
+            }
+            if (p > 0) { printf "%.4f %.4f", dec(substr(s, 1, p - 1)), dec(substr(s, p)); exit }
+        }' /usr/share/zoneinfo/zone.tab 2>/dev/null)
+    if [ -n "$_rc_coords" ]; then
+        # Fill only the unset coordinate; an explicit one-sided value wins.
+        [ -n "${NIGHT_LIGHT_LAT:-}" ] || NIGHT_LIGHT_LAT=$(printf '%s' "$_rc_coords" | awk '{print $1}')
+        [ -n "${NIGHT_LIGHT_LON:-}" ] || NIGHT_LIGHT_LON=$(printf '%s' "$_rc_coords" | awk '{print $2}')
+    fi
+}
+
+pkill -x wlsunset 2>/dev/null
+
+case $NIGHT_LIGHT in
+    off|false) exit 0 ;;
+esac
+
+if ! command -v wlsunset >/dev/null 2>&1; then
+    echo "night-light: wlsunset is not installed" >&2
+    exit 1
+fi
+
+case $NIGHT_LIGHT in
+    schedule)
+        # wlsunset -S is SUNRISE (morning = END), -s is SUNSET (evening = START).
+        wlsunset -S "$NIGHT_LIGHT_END" -s "$NIGHT_LIGHT_START" -t "$NIGHT_LIGHT_TEMP" >/dev/null 2>&1 &
+        ;;
+    on|always)
+        # Day period compressed to 23:59->00:00 so it is night all day.
+        wlsunset -S 23:59 -s 00:00 -t "$NIGHT_LIGHT_TEMP" >/dev/null 2>&1 &
+        ;;
+    *)
+        # auto | true | anything else: solar times from coordinates.
+        resolve_coords
+        if [ -n "${NIGHT_LIGHT_LAT:-}" ] && [ -n "${NIGHT_LIGHT_LON:-}" ]; then
+            wlsunset -l "$NIGHT_LIGHT_LAT" -L "$NIGHT_LIGHT_LON" -t "$NIGHT_LIGHT_TEMP" >/dev/null 2>&1 &
+        else
+            echo "night-light: auto needs coordinates (NIGHT_LIGHT_LAT/LON in session.local.env) or a timezone found in zone.tab" >&2
+            exit 1
+        fi
+        ;;
+esac
+exit 0

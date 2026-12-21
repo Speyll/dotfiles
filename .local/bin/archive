@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2046  # dynamic flags built from $verbose are intentional
 # A combined script for extraction and compression with enhanced features
 # Usage:
 #   - To extract: script_name -x [-c] [-v] archive1 [archive2 ...]

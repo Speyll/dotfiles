@@ -1,37 +1,25 @@
 #!/bin/sh
-# Unified Wayland compositor launcher
+# shellcheck disable=SC1090  # session.env / session.local.env are resolved at runtime
+# Niri session launcher: exports the session environment contract, syncs the
+# generated niri/session.kdl fragment from session.env, then runs niri-session.
 
-# --- Parse Arguments (0 forks, pure POSIX) ---
-[ -z "$1" ] || [ "${1#-}" != "$1" ] && {
-  echo "Usage: ${0##*/} <compositor>" >&2
-  exit 1
-}
-COMPOSITOR="$1"
-
-if ! command -v "$COMPOSITOR" >/dev/null 2>&1; then
-  echo "Error: Compositor '$COMPOSITOR' not found in PATH." >&2
-  exit 1
+if ! command -v niri-session >/dev/null 2>&1; then
+    echo "Error: niri-session not found in PATH." >&2
+    exit 1
 fi
 
-# --- Dynamically set XDG_CURRENT_DESKTOP based on the compositor ---
-case "$COMPOSITOR" in
-    *niri*)     XDG_CURRENT_DESKTOP="niri" ;;
-    *[Hh]yprland*) XDG_CURRENT_DESKTOP="Hyprland" ;;
-    *sway*)     XDG_CURRENT_DESKTOP="sway" ;;
-    *)          XDG_CURRENT_DESKTOP="${COMPOSITOR%-session}" ;;
-esac
+export XDG_CURRENT_DESKTOP="niri"
 
 # --- Setup Logging ---
 mkdir -p "$HOME/.cache"
 LOGFILE="$HOME/.cache/wsession-errors"
 # Keep the log from growing forever
 [ -f "$LOGFILE" ] && [ "$(wc -c < "$LOGFILE")" -gt 1048576 ] && mv -f "$LOGFILE" "$LOGFILE.old"
-echo "=== $COMPOSITOR session started: $(date) ===" >> "$LOGFILE"
+echo "=== niri session started: $(date) ===" >> "$LOGFILE"
 exec >> "$LOGFILE" 2>&1
 
 # --- Environment Variables ---
 export XDG_SESSION_TYPE="wayland"
-export XDG_CURRENT_DESKTOP
 
 export QT_QPA_PLATFORM="wayland;xcb"
 export SDL_VIDEODRIVER="wayland,x11"
@@ -41,8 +29,8 @@ export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 export GTK_USE_PORTAL=1
 export NO_AT_BRIDGE=1
 
-# Session settings (compositor-agnostic). Same file the autostart scripts and
-# the `speshell-settings` UI use, so cursors/keys are defined exactly once.
+# Session settings. Same file the autostart script and `speshell-settings` use,
+# so cursors/keys are defined exactly once.
 . "${XDG_CONFIG_HOME:-$HOME/.config}/session.env" 2>/dev/null || true
 # Machine-local overrides win over session.env (not tracked in git).
 LOCAL_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/session.local.env"
@@ -59,7 +47,8 @@ export XCURSOR_SIZE="$CURSOR_SIZE"
 export XKB_DEFAULT_LAYOUT="$XKB_LAYOUT"
 export XKB_DEFAULT_OPTIONS="$XKB_OPTIONS"
 
-XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share"
+# Preserve whatever the display manager passed, then add Flatpak/Nix exports.
+XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
 # Nix profile entries (.desktop files, portals, icons) are otherwise invisible
 [ -d "$HOME/.nix-profile/share" ] && XDG_DATA_DIRS="$XDG_DATA_DIRS:$HOME/.nix-profile/share"
 export XDG_DATA_DIRS
@@ -77,14 +66,14 @@ if command -v dbus-update-activation-environment >/dev/null 2>&1; then
     fi
 fi
 
-# --- Launch Compositor ---
-# Regenerate compositor adapters (e.g. niri/session.kdl) from session.env so
-# hand-edits to session.env never leave a stale generated file behind.
-# Non-fatal: a failed sync must never prevent the session from starting.
-SETTINGS_BIN=$(command -v speshell-settings 2>/dev/null || true)
-[ -n "$SETTINGS_BIN" ] || SETTINGS_BIN="$HOME/.local/bin/speshell-settings"
-if [ -x "$SETTINGS_BIN" ]; then
-    "$SETTINGS_BIN" --sync >/dev/null 2>&1 || true
+# --- Sync the generated niri fragment before the compositor reads its config ---
+# Regenerate niri/session.kdl from session.env so hand-edits never leave a stale
+# generated file behind. Non-fatal: a failed sync must never prevent the session
+# from starting (the previous fragment stays in place).
+SETTINGS="$HOME/.local/bin/speshell-settings"
+if [ -x "$SETTINGS" ]; then
+    "$SETTINGS" --sync || echo "start-comp: session.kdl regeneration failed (previous fragment kept)"
 fi
-unset SETTINGS_BIN
-exec "$COMPOSITOR"
+unset SETTINGS
+
+exec niri-session

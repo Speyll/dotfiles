@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC1090  # session.env / session.local.env are resolved at runtime
 
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/session.env"
 [ -f "$CONFIG" ] && . "$CONFIG"
@@ -9,6 +10,7 @@ LOCAL_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/session.local.env"
 # Defaults, not settings: override from the environment if needed, but keep
 # user-facing choices in session.env so the UI can manage them.
 WALL_DIR="${WALLPAPER_DIR:-${XDG_PICTURES_DIR:-$HOME/Pictures}/walls}"
+# shellcheck disable=SC2088  # literal '~' prefix handling, not path expansion
 case $WALL_DIR in
     '~')   WALL_DIR="$HOME" ;;
     '~/'*) WALL_DIR="$HOME/${WALL_DIR#'~/'}" ;;
@@ -167,7 +169,7 @@ get_orient() {
                 print name ":" (is_portrait ? "portrait" : "landscape")
             }'
     else
-        log "WARNING: could not detect output orientation; defaulting to landscape"
+        log "WARNING: could not detect output orientation; using * fallback"
         printf '%s\n' '*:landscape'
     fi
 }
@@ -340,6 +342,23 @@ apply_mixed_wallpapers() {
 
     get_orient | while IFS=: read -r output orientation; do
         [ -n "$output" ] || continue
+
+        # Orientation detection failed: get_orient emits "*". mpvpaper needs a
+        # concrete output name, so cover all outputs with an available still.
+        if [ "$output" = '*' ]; then
+            _still="$landscape_image"
+            [ -s "$_still" ] || _still="$portrait_image"
+            if [ -s "$_still" ] && command -v swaybg >/dev/null 2>&1; then
+                _mon="$target_mon"
+                [ -n "$_mon" ] || _mon='*'
+                log "*: orientation unknown; applying still to $_mon"
+                _run_detached swaybg -o "$_mon" -i "$_still" -m fill >> "$LOG_TARGET" 2>&1 &
+            else
+                log "*: orientation unknown and no still image available; leaving wallpaper unchanged"
+            fi
+            continue
+        fi
+
         [ -n "$target_mon" ] && [ "$output" != "$target_mon" ] && continue
 
         if [ "$orientation" = "portrait" ]; then

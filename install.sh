@@ -4,13 +4,11 @@
 # The repo mirrors $HOME, so deployment is auto-discovery: every file is
 # copied to the same relative path under $HOME, except a short exception
 # list (root non-deployables, runtime state files, @HOME@-templated files,
-# the Firefox profile location, and session.kdl generation). There is no
-# per-file manifest to drift out of sync with the tree.
+# the Firefox profile location, and the generated niri session fragment).
+# There is no per-file manifest to drift out of sync with the tree.
 #
 # Usage:
 #   ./install.sh            copy files into $HOME (default)
-#   ./install.sh --link     symlink instead of copying (templated files and
-#                           Firefox chrome are always copied)
 #   ./install.sh --dry-run  print what would happen, change nothing
 #   ./install.sh --check    report missing/differing files, change nothing
 #   ./install.sh --doctor   check OS and external dependencies, change nothing
@@ -20,9 +18,8 @@
 
 set -eu
 
-SRC_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SRC_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 DEST_HOME=$HOME
-MODE=copy
 DRY_RUN=0
 CHECK=0
 DOCTOR=0
@@ -36,7 +33,6 @@ usage() {
 
 while [ $# -gt 0 ]; do
     case $1 in
-        --link)     MODE=link ;;
         --dry-run)  DRY_RUN=1 ;;
         --check)    CHECK=1 ;;
         --doctor)   DOCTOR=1 ;;
@@ -67,7 +63,7 @@ done
 
 same_dir() { # physical path comparison (follows symlinks, trailing slashes)
     [ -d "$1" ] && [ -d "$2" ] &&
-        [ "$(CDPATH= cd -- "$1" 2>/dev/null && pwd -P)" = "$(CDPATH= cd -- "$2" 2>/dev/null && pwd -P)" ]
+        [ "$(CDPATH='' cd -- "$1" 2>/dev/null && pwd -P)" = "$(CDPATH='' cd -- "$2" 2>/dev/null && pwd -P)" ]
 }
 
 if [ "$DEST_HOME" = "$SRC_DIR" ] || same_dir "$DEST_HOME" "$SRC_DIR"; then
@@ -93,7 +89,7 @@ is_state_file() {
     # Runtime state plus machine-local files: never deployed from the repo
     # copy and never overwritten in $HOME (they are per-machine by design).
     case $1 in
-        .config/pcmanfm-qt/default/recent-files.conf|.config/gtk-2.0/gtkfilechooser.ini|.config/session.local.env|.config/niri/outputs.local.kdl) return 0 ;;
+        .config/pcmanfm-qt/default/recent-files.conf|.config/gtk-2.0/gtkfilechooser.ini|.config/session.local.env|.config/niri/outputs.local.kdl|.config/niri/session.kdl) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -116,8 +112,7 @@ is_chmod_file() {
     case $1 in
         # Sourced libraries are deliberately not executable (644 in git);
         # chmodding/checking them would only create mode drift.
-        .config/hypr/scripts/*-lib.sh) return 1 ;;
-        .local/bin/*|.config/hypr/scripts/*.sh) return 0 ;;
+        .local/bin/*) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -142,8 +137,6 @@ deploy_one() { # rel
     if [ "$DRY_RUN" = 1 ]; then
         if is_template_file "$rel"; then
             info "would template $rel -> $dst (@HOME@ -> $DEST_HOME)"
-        elif [ "$MODE" = link ]; then
-            info "would link $rel -> $dst"
         else
             info "would copy $rel -> $dst"
         fi
@@ -152,29 +145,21 @@ deploy_one() { # rel
 
     mkdir -p "$(dirname -- "$dst")"
 
+    tmp=""
     if is_template_file "$rel"; then
-        # Templated files are always copied (a symlink would keep @HOME@).
-        # Remove any existing symlink first: cp onto a symlink would write
-        # through it and corrupt the repo source file.
-        [ -L "$dst" ] && rm -f "$dst"
         tmp=$(mktemp "${TMPDIR:-/tmp}/dotfiles.XXXXXX")
         render_template "$rel" "$tmp"
         chmod 644 "$tmp"
-        cp "$tmp" "$dst"
-        rm -f "$tmp"
-    elif [ "$MODE" = link ]; then
-        ln -sf "$src" "$dst"
-    else
-        # Copying onto a symlink (from a previous --link install) would
-        # dereference and fail/write through to the source; replace it.
-        [ -L "$dst" ] && rm -f "$dst"
-        cp "$src" "$dst"
+        src=$tmp
     fi
+    # Remove an existing symlink first: cp onto a symlink would follow it and
+    # write through to whatever it points at.
+    [ -L "$dst" ] && rm -f "$dst"
+    cp "$src" "$dst"
+    [ -n "$tmp" ] && rm -f "$tmp"
 
     if is_chmod_file "$rel"; then
-        # In --link mode $dst is a symlink into the repo: chmod would follow
-        # it and mutate the repo file's mode. Repo modes are already correct.
-        [ -L "$dst" ] || chmod +x "$dst"
+        chmod +x "$dst"
     fi
 }
 
@@ -226,10 +211,9 @@ sync_session_fragment() {
     fi
     if [ -x "$settings" ]; then
         # NOTE: do not pre-remove the deployed fragment. The generator
-        # writes a temp file and mv-replaces it atomically (in --link mode
-        # that replaces the symlink itself). If validation fails, the old
-        # fragment must survive untouched — removing it first would leave
-        # niri with no user config at all.
+        # writes a temp file and mv-replaces it atomically. If validation
+        # fails, the old fragment must survive untouched — removing it first
+        # would leave niri with no user config at all.
         if ! HOME=$DEST_HOME XDG_CONFIG_HOME=$DEST_HOME/.config \
                 "$settings" --sync >/dev/null 2>&1; then
             warn "session.kdl regeneration failed; previous fragment kept (non-fatal)"
@@ -239,27 +223,21 @@ sync_session_fragment() {
 
 # --- Doctor -----------------------------------------------------------------
 
-# Sets globals: missing_required, missing_optional, compositor.
+# Sets globals: missing_required, missing_optional.
 # Required = the session scripts invoke these unguarded. Optional =
 # every use site is feature-guarded (command -v / [ -n ... ]) so the
 # session still starts without them, just without that feature.
 compute_missing() {
     missing_required=""
-    # Any one compositor satisfies the requirement (niri is not mandatory).
-    compositor=""
-    for cmd in niri sway Hyprland; do
-        if command -v "$cmd" >/dev/null 2>&1; then compositor=$cmd; break; fi
-    done
-    [ -n "$compositor" ] || missing_required="$missing_required compositor(niri|sway|Hyprland)"
-    for cmd in foot fuzzel fnott wl-paste dbus-update-activation-environment git; do
+    for cmd in niri niri-session foot fuzzel fnott wl-paste dbus-update-activation-environment git; do
         command -v "$cmd" >/dev/null 2>&1 || missing_required="$missing_required $cmd"
     done
     # flock and busctl are optional: every use site is guarded (wallpaper
     # serialization warns and continues; busctl use is behind has_systemd).
     missing_optional=""
-    for cmd in waybar wlsunset cliphist gnome-keyring-daemon ddcutil \
+    for cmd in waybar wlsunset cliphist gnome-keyring-daemon \
                brightnessctl playerctl wpctl curl setsid whiptail nmtui \
-               bluetui swaybg mpvpaper openrgb tmux nvim hyprlock \
+               bluetui swaybg mpvpaper openrgb tmux nvim swayidle swaylock \
                footclient fc-cache flock busctl; do
         command -v "$cmd" >/dev/null 2>&1 || missing_optional="$missing_optional $cmd"
     done
@@ -292,9 +270,6 @@ deps_command() {
     DEPS_PKGS=""
     for cmd in $missing_required; do
         case $cmd in
-            compositor*)
-                if [ "$_family" = freebsd ]; then _pkg=sway; else _pkg=niri; fi
-                ;;
             wl-paste) _pkg=wl-clipboard ;;
             dbus-update-activation-environment)
                 if [ "$_family" = fedora ]; then _pkg=dbus-tools; else _pkg=dbus; fi
@@ -321,8 +296,8 @@ doctor() {
     info "installing into: $DEST_HOME"
 
     compute_missing
-    if [ -n "$compositor" ]; then
-        info "compositor: $compositor found"
+    if command -v niri >/dev/null 2>&1; then
+        info "compositor: niri found"
     fi
     if [ -n "$missing_required" ]; then
         info "missing REQUIRED dependencies:$missing_required"
@@ -501,12 +476,6 @@ check_one() { # rel -> 0 ok, 1 differs
         info "MISSING  $rel"
         return 1
     fi
-    # session.kdl is generated from the deployed session.env (+ local
-    # overrides), not copied verbatim; coherence is checked separately by
-    # check_fragment. Exempt in both copy and link modes.
-    if [ "$rel" = ".config/niri/session.kdl" ]; then
-        return 0
-    fi
     # style.css is the UI-selected position copy (Bar > Position writes it);
     # coherence with the deployed bar config's position is checked by
     # check_style_coherence instead of a byte compare against the repo copy.
@@ -522,23 +491,6 @@ check_one() { # rel -> 0 ok, 1 differs
         fi
         rm -f "$tmp"
         info "DIFFERS  $rel (templated)"
-        return 1
-    fi
-    if [ "$MODE" = link ]; then
-        # session.kdl is deliberately a regular generated file even in link
-        # mode (the generator replaces the symlink); coherence with
-        # session.env is verified separately by check_fragment.
-        if [ "$rel" = ".config/niri/session.kdl" ]; then
-            [ -f "$dst" ] && return 0
-            info "MISSING  $rel"
-            return 1
-        fi
-        if [ ! -L "$dst" ]; then
-            info "DIFFERS  $rel (expected symlink in --link mode)"
-            return 1
-        fi
-        [ "$(readlink "$dst")" = "$SRC_DIR/$rel" ] && return 0
-        info "DIFFERS  $rel (symlink target)"
         return 1
     fi
     cmp -s "$SRC_DIR/$rel" "$dst" || { info "DIFFERS  $rel"; return 1; }
@@ -577,7 +529,7 @@ check_fragment() {
     deployed=$DEST_HOME/.config/niri/session.kdl
     [ -x "$settings" ] && [ -f "$deployed" ] || return 0
     [ -f "$DEST_HOME/.config/session.env" ] || return 0
-    if [ -z "$(grep -E '^[[:space:]]*include[[:space:]]+"session\.kdl"' \
+    if [ -z "$(grep -E '^[[:space:]]*include[[:space:]]+(optional=true[[:space:]]+)?"session\.kdl"' \
             "$DEST_HOME/.config/niri/config.kdl" 2>/dev/null)" ]; then
         return 0
     fi
@@ -592,7 +544,7 @@ check_fragment() {
     printf 'include "session.kdl"\n' > "$scratch/.config/niri/config.kdl"
     # NIRI_SOCKET must not leak in: --check changes nothing, and a live
     # socket would make the scratch sync reload the running compositor.
-    if HOME=$scratch XDG_CONFIG_HOME=$scratch/.config NIRI_SOCKET= \
+    if HOME=$scratch XDG_CONFIG_HOME=$scratch/.config NIRI_SOCKET='' \
             "$settings" --sync >/dev/null 2>&1; then
         if ! cmp -s "$scratch/.config/niri/session.kdl" "$deployed"; then
             info "DIFFERS  .config/niri/session.kdl (stale vs session.env; login regenerates it)"

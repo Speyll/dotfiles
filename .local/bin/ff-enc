@@ -107,6 +107,7 @@ get_media_files() {
             ;;
 
         audio_files)
+            # shellcheck disable=SC2034  # populated through the nameref parameter
             arr=(
                 *.mp3
                 *.wav
@@ -520,6 +521,7 @@ setup_and_run() {
     local mode="$1"
     local dir="$2"
     local max_jobs="$3"
+    # shellcheck disable=SC2034  # populated through the nameref in get_media_files
     local files_array=()
 
     mkdir -p "$dir"

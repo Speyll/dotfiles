@@ -1,7 +1,7 @@
 #!/bin/bash -
 
 Usage() { echo "$0 FontFile"; exit 1; }
-SayError() { local error=$1; shift; echo "$0: $@"; exit "$error"; }
+SayError() { local error=$1; shift; printf '%s: %s\n' "$0" "$*"; exit "$error"; }
 
 [ "$#" -ne 1 ] && Usage
 

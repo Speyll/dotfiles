@@ -8,6 +8,7 @@ HISTORY_FILE="${BEMOJI_HISTORY_LOCATION:-${XDG_STATE_HOME:-$HOME/.local/state}/b
 # Default settings
 PRIVATE_MODE=${BEMOJI_PRIVATE_MODE:-false}
 ECHO_NEWLINE=${BEMOJI_ECHO_NEWLINE:-false}
+# shellcheck disable=SC2034  # configuration default for downstream pickers
 DEFAULT_CMD=${BEMOJI_DEFAULT_CMD:-}
 
 # Command lists

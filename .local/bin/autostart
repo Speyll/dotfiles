@@ -1,10 +1,15 @@
 #!/bin/sh
+# shellcheck disable=SC1090  # session.env / session.local.env are resolved at runtime
+# Niri session autostart: environment/D-Bus handoff, agents, then the apps
+# and background services. Started by niri's spawn-at-startup.
 
 # Source the session settings (shared with start-comp and `speshell-settings`)
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/session.env"
 [ -f "$CONFIG" ] && . "$CONFIG" || exit 1
 LOCAL_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/session.local.env"
 [ -f "$LOCAL_ENV" ] && . "$LOCAL_ENV"
+WAYBAR_STYLE=${WAYBAR_STYLE:-none}
+AUDIO=${AUDIO:-false}
 
 LOG="${LOG:-${XDG_CACHE_HOME:-$HOME/.cache}/autostart.log}"
 export LOG
@@ -16,14 +21,7 @@ echo "=== Autostart: $(date) ==="
 have() { command -v "$1" >/dev/null 2>&1; }
 has_systemd() { [ -d /run/systemd/system ] && have systemctl; }
 
-# 1. Wait for Compositor (Efficiently)
-timeout=40 # 20 seconds at 0.5s intervals
-while [ -z "$WAYLAND_DISPLAY" ] && [ "$timeout" -gt 0 ]; do
-    sleep 0.5
-    timeout=$((timeout - 1))
-done
-
-# 2. Environment FIRST.
+# 1. Environment FIRST.
 # Everything that gets D-Bus/systemd-activated from here on (keyring, portals,
 # polkit agent, apps started by xdg-autostart) must already see
 # WAYLAND_DISPLAY, XDG_CURRENT_DESKTOP, ... so this has to happen before any
@@ -36,11 +34,13 @@ if have dbus-update-activation-environment; then
     fi
 fi
 
-# 3. Clean Previous Session Daemons
-killall -q mpvpaper swaybg fnott wlsunset cliphist waybar hypridle openrgb lxqt-policykit-agent
+# 2. Clean Previous Session Daemons
+# Wallpaper processes are owned and reaped by autostart-wallpaper; wlsunset is
+# owned by night-light. Only processes nothing else reaps are listed here.
+killall -q fnott cliphist waybar swayidle openrgb lxqt-policykit-agent
 sleep 0.5
 
-# 4. Secret Service (gnome-keyring)
+# 3. Secret Service (gnome-keyring)
 # Exactly ONE daemon must own org.freedesktop.secrets. If the systemd unit
 # shipped by gnome-keyring exists we use it (this is also what D-Bus/socket
 # activation uses, so nothing can race us and start a second, different
@@ -69,19 +69,16 @@ start_keyring() {
 }
 start_keyring
 
-# 5. Interface Settings
+# 4. Interface Settings
 if have gsettings; then
     gsettings set org.gnome.desktop.interface cursor-theme "$CURSOR"
     gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'
     gsettings set org.gnome.desktop.interface icon-theme 'breeze-dark'
     gsettings set org.gnome.desktop.interface accent-color 'teal'
 fi
-[ -n "$SWAYSOCK" ] && have swaymsg && swaymsg seat seat0 xcursor_theme "$CURSOR"
 
-# 6. Polkit Agent Handoff
-# Try systemd units first, then fall through to plain binaries. (Previously the
-# binary fallback only ran on systems *without* systemd, so a systemd machine
-# with e.g. only lxqt-policykit-agent installed never got an agent at all.)
+# 5. Polkit Agent Handoff
+# Try systemd units first, then fall through to plain binaries.
 start_polkit_agent() {
     pgrep -f "(pol|policy)kit.*agent" >/dev/null 2>&1 && return 0
 
@@ -113,6 +110,39 @@ start_polkit_agent() {
 }
 start_polkit_agent
 
-# 7. Launch Fragments
-~/.local/bin/autostart-services &
+# 6. Session Services
+foot --server &
+~/.local/bin/night-light &
+fnott &
+
+# Clipboard history (only when cliphist is installed; wl-paste is required).
+if have cliphist; then
+    wl-paste --type text --watch cliphist -max-items 500 store &
+    wl-paste --type image --watch cliphist -max-items 100 store &
+fi
+
+# Idle management: dim, lock (swaylock), monitors off. Config: ~/.config/swayidle/config
+have swayidle && swayidle -w &
+
+if [ "$WAYBAR_STYLE" != "none" ] && have waybar; then
+    waybar -c "$HOME/.config/waybar/$WAYBAR_STYLE-config" -s "$HOME/.config/waybar/style.css" &
+fi
+
+have openrgb && openrgb --profile pureWhite &
+
+# --- Audio Stack (Systemd-aware / Void Linux fallback) ---
+if [ "$AUDIO" = true ]; then
+    # If systemd user session is active, ensure units are started; otherwise fallback to manual binary execution
+    if [ -d /run/systemd/system ] && systemctl --user --version >/dev/null 2>&1; then
+        systemctl --user start pipewire wireplumber pipewire-pulse 2>/dev/null
+    else
+        # Void Linux / Non-systemd fallback path
+        pgrep -x pipewire >/dev/null || pipewire &
+        sleep 0.5
+        pgrep -x wireplumber >/dev/null || wireplumber &
+        pgrep -x pipewire-pulse >/dev/null || pipewire-pulse &
+    fi
+fi
+
+# 7. Wallpaper (owns its own download/cache/process lifecycle)
 ~/.local/bin/autostart-wallpaper &

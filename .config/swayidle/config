@@ -1,0 +1,16 @@
+# Idle behaviour for the Niri session (started by autostart as `swayidle -w`).
+# All locking goes through logind: `loginctl lock-session` emits the Lock
+# signal and swayidle's `lock` handler runs swaylock.
+
+# Dim the panel after 3 minutes; restore on activity.
+timeout 180 'brightnessctl -s set 10% 2>/dev/null || true' resume 'brightnessctl -r 2>/dev/null || true'
+
+# Lock after 5 minutes.
+timeout 300 'loginctl lock-session'
+
+# Monitors off after 10 minutes.
+timeout 600 'niri msg action power-off-monitors' resume 'niri msg action power-on-monitors'
+
+before-sleep 'loginctl lock-session'
+after-resume 'niri msg action power-on-monitors'
+lock 'swaylock -f'

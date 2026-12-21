@@ -38,6 +38,21 @@ handle_utils() {
     esac
 }
 
+handle_wallpaper() {
+    case "$(show_menu "Live video (online)\nRandom stills (online)\nRandom stills (local)\nFixed stills (local)\nReroll now" 24 5)" in
+        "Live video (online)")   set_wallpaper_mode mpvpaper-online ;;
+        "Random stills (online)") set_wallpaper_mode swaybg-random-online ;;
+        "Random stills (local)")  set_wallpaper_mode swaybg-random ;;
+        "Fixed stills (local)")   set_wallpaper_mode swaybg-local ;;
+        "Reroll now")             ~/.local/bin/autostart-wallpaper >/dev/null 2>&1 & ;;
+    esac
+}
+
+set_wallpaper_mode() {
+    "$HOME/.local/bin/speshell-settings" --set WALLPAPER_MODE "$1" &&
+        ~/.local/bin/autostart-wallpaper >/dev/null 2>&1 &
+}
+
 handle_power() {
     case "$(show_menu " Shutdown\n Suspend\n Reboot\n Lock" 11 4)" in
         " Shutdown") exec systemctl poweroff ;;
@@ -103,11 +118,13 @@ toggle_keyboard() {
 }
 
 # --- Main Logic Pipeline ---
-case "$(show_menu "🖥️ Terminal\n🗃️ Explorer\n📺 Youtube\n🌐 Network\n⚙️ Utils\n🔌 Power" 13 6)" in
+case "$(show_menu "🖥️ Terminal\n🗃️ Explorer\n📺 Youtube\n🌐 Network\n⚙️ Utils\n🖼️ Wallpaper\n⚙️ Settings\n🔌 Power" 16 8)" in
     "🖥️ Terminal") launch footclient ;;
     "🗃️ Explorer") launch pcmanfm-qt ;;
     "📺 Youtube") launch yt-search ;;
     "🌐 Network") handle_conn ;;
     "⚙️ Utils") handle_utils ;;
+    "🖼️ Wallpaper") handle_wallpaper ;;
+    "⚙️ Settings") launch foot -e speshell-settings ;;
     "🔌 Power") handle_power ;;
 esac

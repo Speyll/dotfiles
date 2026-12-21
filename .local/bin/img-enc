@@ -14,6 +14,7 @@ MAX_JOBS=4
 # Cleanup handler: If you hit Ctrl+C, kill all background child processes cleanly
 cleanup() {
     echo -e "\n[!] Script interrupted! Canceling background jobs..."
+    # shellcheck disable=SC2046  # one PID per background job
     kill $(jobs -p) 2>/dev/null || true
     exit 130
 }
@@ -24,6 +25,7 @@ get_image_files() {
 
     # Read files natively into memory (ignores case, so .JPG and .jpg both work)
     shopt -s nullglob nocaseglob
+    # shellcheck disable=SC2034  # written through the nameref
     arr=(*.{jpg,jpeg,png,webp,bmp,tiff,heic,avif})
     shopt -u nullglob nocaseglob
 }
@@ -120,6 +122,7 @@ process_batch() {
 
 ### MAIN EXECUTION ###
 mkdir -p "$output_dir"
+# shellcheck disable=SC2034  # filled/passed as a nameref
 image_files_array=()
 
 get_image_files image_files_array

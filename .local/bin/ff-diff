@@ -23,7 +23,7 @@ for src_file in "$src_dir"/*; do
 
     base_name=$(basename -- "$src_file")
     prefix=$(echo "${base_name%.*}" | iconv -f UTF-8 -t ASCII//TRANSLIT 2>/dev/null | tr -cd '[:alnum:]')
-    hash=$(echo -n "$base_name" | sha1sum | cut -c1-6)
+    hash=$(printf '%s' "$base_name" | sha1sum | cut -c1-6)
     clean_name="${prefix}_${hash}"
 
     out_file="$out_dir/${clean_name}.mp4"
