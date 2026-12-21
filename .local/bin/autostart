@@ -128,7 +128,7 @@ if have cliphist; then
     wl-paste --type image --watch cliphist -max-items 100 store &
 fi
 
-# Idle management: dim, lock (swaylock), monitors off. Config: ~/.config/swayidle/config
+# Idle management: dim, lock (lock-screen/swaylock), monitors off. Config: ~/.config/swayidle/config
 have swayidle && swayidle -w &
 
 if have waybar; then

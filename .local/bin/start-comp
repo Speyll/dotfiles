@@ -11,8 +11,8 @@ fi
 export XDG_CURRENT_DESKTOP="niri"
 
 # --- Setup Logging ---
-mkdir -p "$HOME/.cache"
-LOGFILE="$HOME/.cache/wsession-errors"
+LOGFILE="${XDG_CACHE_HOME:-$HOME/.cache}/wsession-errors"
+mkdir -p "${LOGFILE%/*}"
 # Keep the log from growing forever
 [ -f "$LOGFILE" ] && [ "$(wc -c < "$LOGFILE")" -gt 1048576 ] && mv -f "$LOGFILE" "$LOGFILE.old"
 echo "=== niri session started: $(date) ===" >> "$LOGFILE"
@@ -57,19 +57,6 @@ unset _flatpak_dirs
 [ -d "$HOME/.nix-profile/share" ] && XDG_DATA_DIRS="$XDG_DATA_DIRS:$HOME/.nix-profile/share"
 export XDG_DATA_DIRS
 
-# --- Push Static Environment to Systemd & D-Bus BEFORE starting compositor ---
-# Guarded: non-systemd sessions (Void, FreeBSD) skip the systemd parts but
-# still update the D-Bus activation environment, which portals rely on.
-if command -v dbus-update-activation-environment >/dev/null 2>&1; then
-    if [ -d /run/systemd/system ]; then
-        dbus-update-activation-environment --systemd XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
-        command -v systemctl >/dev/null 2>&1 &&
-            systemctl --user import-environment XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
-    else
-        dbus-update-activation-environment XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
-    fi
-fi
-
 # --- Sync the generated niri fragment before the compositor reads its config ---
 # Regenerate niri/session.kdl from session.env so hand-edits never leave a stale
 # generated file behind. Non-fatal: a failed sync must never prevent the session
@@ -80,4 +67,10 @@ if [ -x "$SETTINGS" ]; then
 fi
 unset SETTINGS
 
-exec niri-session
+# niri-session imports this environment into systemd/D-Bus before launching.
+if { [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; } ||
+    command -v dinitctl >/dev/null 2>&1; then
+    exec niri-session
+fi
+# No systemd or dinit: niri-session would refuse, so run the Niri session directly.
+exec niri --session

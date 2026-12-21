@@ -1,0 +1,81 @@
+#!/bin/sh
+# Lock the session with swaylock, using a blurred, dimmed screenshot of each
+# output as the backdrop (like the old hyprlock setup).
+# Falls back to plain swaylock when screenshots or image tools are missing.
+
+umask 077
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# Keep screenshot/image work bounded so a stuck helper cannot block locking.
+bounded() {
+    if have timeout; then
+        timeout 1 "$@"
+    else
+        "$@"
+    fi
+}
+
+# Private runtime storage when available, cache otherwise.
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ -w "$XDG_RUNTIME_DIR" ]; then
+    cache="$XDG_RUNTIME_DIR/swaylock"
+else
+    cache="${XDG_CACHE_HOME:-$HOME/.cache}/swaylock"
+fi
+
+outputs=""
+if have niri && [ -n "${NIRI_SOCKET:-}" ]; then
+    outputs=$(bounded niri msg outputs 2>/dev/null |
+        sed -n 's/^Output .* (\([^()]*\))$/\1/p')
+fi
+
+img_tool=""
+if have magick; then
+    img_tool=magick
+elif have convert; then
+    img_tool=convert
+fi
+
+work=""
+if [ -n "$outputs" ] && have grim && [ -n "$img_tool" ] &&
+    mkdir -p "$cache" 2>/dev/null &&
+    work=$(mktemp -d "$cache/lock.XXXXXX" 2>/dev/null); then
+    for out in $outputs; do
+        safe=$(printf '%s' "$out" | tr -c 'A-Za-z0-9._-' '_')
+        raw="$work/raw-$safe.png"
+        img="$work/lock-$safe.png"
+        (
+            # Tint matches the swaylock background colour in swaylock/config.
+            if bounded grim -s 0.25 -o "$out" "$raw" 2>/dev/null &&
+                bounded "$img_tool" "$raw" -blur 0x4 \
+                    -modulate 68,65,100 -fill '#222329' -colorize 32% \
+                    -scale 400% "$img" 2>/dev/null; then
+                rm -f "$raw"
+            else
+                rm -f "$raw" "$img"
+            fi
+        ) &
+    done
+    wait
+    trap 'rm -rf "$work"' 0
+else
+    work=""
+fi
+
+set --
+if [ -n "$work" ]; then
+    for out in $outputs; do
+        safe=$(printf '%s' "$out" | tr -c 'A-Za-z0-9._-' '_')
+        img="$work/lock-$safe.png"
+        [ -s "$img" ] && set -- "$@" -i "$out:$img"
+    done
+fi
+
+# -f only returns after locking; retry without images if initialization failed.
+swaylock -f -s fill "$@"
+status=$?
+if [ "$status" -ne 0 ] && [ "$#" -gt 0 ]; then
+    swaylock -f -s fill
+    status=$?
+fi
+exit "$status"

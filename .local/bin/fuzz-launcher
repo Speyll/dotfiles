@@ -23,7 +23,7 @@ launch() {
 
 # --- Menu Handlers ---
 handle_utils() {
-    case "$(show_menu "📺 Youtube\n🔢 Calc\n⚙️ Run\n⌨️ Keyboard" 13 4)" in
+    case "$(show_menu "📺 Youtube\n🔢 Calc\n⚙️ Run\n⌨️ Keyboard" 14 4)" in
         "📺 Youtube")   launch yt-search ;;
         "🔢 Calc")      exec_calc ;;
         "⚙️ Run")       exec_run ;;
@@ -32,11 +32,11 @@ handle_utils() {
 }
 
 handle_power() {
-    case "$(show_menu " Shutdown\n Suspend\n Reboot\n Lock" 10 4)" in
-        " Shutdown") exec systemctl poweroff ;;
-        " Suspend")  exec systemctl suspend ;;
-        " Reboot")   exec systemctl reboot ;;
-        " Lock")     exec loginctl lock-session ;;
+    case "$(show_menu "🔌 Shutdown\n🌙 Suspend\n🔄 Reboot\n🔒 Lock" 14 4)" in
+        "🔌 Shutdown") exec systemctl poweroff ;;
+        "🌙 Suspend")  exec systemctl suspend ;;
+        "🔄 Reboot")   exec systemctl reboot ;;
+        "🔒 Lock")     exec loginctl lock-session ;;
     esac
 }
 
