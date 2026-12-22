@@ -249,13 +249,17 @@ compute_missing() {
     done
     # flock and busctl are optional: every use site is guarded (wallpaper
     # serialization warns and continues; busctl use is behind has_systemd).
+    # grim + ImageMagick are optional: lock-screen falls back to plain swaylock.
     missing_optional=""
     for cmd in waybar wlsunset cliphist gnome-keyring-daemon \
                brightnessctl playerctl wpctl curl setsid whiptail nmtui \
                bluetui swaybg mpvpaper openrgb tmux nvim swayidle swaylock \
-               footclient fc-cache flock busctl; do
+               grim footclient fc-cache flock busctl; do
         command -v "$cmd" >/dev/null 2>&1 || missing_optional="$missing_optional $cmd"
     done
+    if ! command -v magick >/dev/null 2>&1 && ! command -v convert >/dev/null 2>&1; then
+        missing_optional="$missing_optional imagemagick"
+    fi
 }
 
 distro_family() {

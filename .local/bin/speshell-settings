@@ -191,16 +191,20 @@ niri_fragment() {
 
 # --- Apply actions (best-effort, never fatal) ------------------------------
 
-apply_cursor() {
-    if ! niri_fragment; then
-        errbox "The compositor rejected those cursor settings."
-        return 1
-    fi
+sync_cursor_gsettings() {
     if command -v gsettings >/dev/null 2>&1; then
         gsettings set org.gnome.desktop.interface cursor-theme "$CURSOR" 2>/dev/null
         gsettings set org.gnome.desktop.interface cursor-size "$CURSOR_SIZE" 2>/dev/null
     fi
     return 0
+}
+
+apply_cursor() {
+    if ! niri_fragment; then
+        errbox "The compositor rejected those cursor settings."
+        return 1
+    fi
+    sync_cursor_gsettings
 }
 
 apply_wallpaper() {
@@ -301,50 +305,21 @@ label_onoff() {
     [ "$1" = true ] && echo "Enabled" || echo "Disabled"
 }
 
-label_network() {
-    local line name type wifi
-    command -v nmcli >/dev/null 2>&1 || { echo "Open network settings"; return; }
-    line=$(_t nmcli -t -f NAME,TYPE connection show --active 2>/dev/null | grep -v ':loopback$' | head -n1)
-    if [ -z "$line" ]; then
-        wifi=$(_t nmcli -t -f WIFI g 2>/dev/null)
-        [ "$wifi" = enabled ] && echo "Wi-Fi on · not connected" || echo "Not connected"
-        return
+label_night_mode() {
+    case $1 in
+        off|false)  echo "Off" ;;
+        schedule)   echo "Scheduled" ;;
+        on|always)  echo "Always on" ;;
+        *)          echo "Auto (solar)" ;;
+    esac
+}
+
+label_night_summary() {
+    if [ "$NIGHT_LIGHT" = off ] || [ "$NIGHT_LIGHT" = false ]; then
+        echo "Off"
+    else
+        echo "$(label_night_mode "$NIGHT_LIGHT") · ${NIGHT_LIGHT_TEMP} K"
     fi
-    name=${line%:*}
-    type=${line##*:}
-    case $type in
-        802-11-wireless) printf '%s (Wi-Fi)\n' "$name" ;;
-        802-3-ethernet)  printf '%s (Ethernet)\n' "$name" ;;
-        *)               printf '%s\n' "$name" ;;
-    esac
-}
-
-label_night() {
-    case $NIGHT_LIGHT in
-        off|false) echo "Off" ;;
-        schedule)  echo "Scheduled · ${NIGHT_LIGHT_START}-${NIGHT_LIGHT_END} · ${NIGHT_LIGHT_TEMP} K" ;;
-        on|always) echo "Always on · ${NIGHT_LIGHT_TEMP} K" ;;
-        *)
-            if [ -n "${NIGHT_LIGHT_LAT:-}" ] && [ -n "${NIGHT_LIGHT_LON:-}" ]; then
-                echo "Auto (solar) · ${NIGHT_LIGHT_TEMP} K · ${NIGHT_LIGHT_LAT}, ${NIGHT_LIGHT_LON}"
-            else
-                echo "Auto (solar) · ${NIGHT_LIGHT_TEMP} K · coordinates not set"
-            fi
-            ;;
-    esac
-}
-
-label_bluetooth() {
-    local powered count
-    command -v bluetoothctl >/dev/null 2>&1 || { echo "Open Bluetooth settings"; return; }
-    powered=$(_t bluetoothctl show 2>/dev/null | awk -F': ' '/Powered:/{print $2; exit}')
-    [ "$powered" = yes ] || { echo "Off"; return; }
-    count=$(_t bluetoothctl devices Connected 2>/dev/null | grep -c '^Device')
-    case $count in
-        0) echo "On · no devices" ;;
-        1) echo "On · 1 device" ;;
-        *) echo "On · $count devices" ;;
-    esac
 }
 
 # Hand off to the dedicated TUIs instead of reimplementing them.
@@ -356,6 +331,8 @@ open_tui() {
 }
 
 cur() { [ "$1" = "$2" ] && printf '  ·  current'; }
+
+row() { printf '%-18s %s' "$1" "$2"; }
 
 # --- Writing ---------------------------------------------------------------
 
@@ -463,10 +440,6 @@ update() {
 
 have_ui() { command -v whiptail >/dev/null 2>&1; }
 
-_t() {
-    if command -v timeout >/dev/null 2>&1; then timeout 2 "$@"; else "$@"; fi
-}
-
 ui() {
     local section=$1
     shift
@@ -505,13 +478,13 @@ member() {
 
 pick_wallpaper() {
     local sel
-    sel=$(ui "Wallpaper" --notags --menu \
-        "How should the wallpaper be drawn?\nChanges are saved immediately; applying is optional." \
+    sel=$(ui "Wallpaper mode" --notags --menu \
+        "Where should the wallpaper come from?" \
         13 76 4 \
-        "mpvpaper-online"      "Live video — animated, downloaded from the online feed$(cur "$WALLPAPER_MODE" mpvpaper-online)" \
-        "swaybg-random-online" "Random stills — downloaded from the online feed$(cur "$WALLPAPER_MODE" swaybg-random-online)" \
-        "swaybg-random"        "Random stills — picked from your wallpaper folder$(cur "$WALLPAPER_MODE" swaybg-random)" \
-        "swaybg-local"         "Fixed stills — wall and portrait_wall, always the same$(cur "$WALLPAPER_MODE" swaybg-local)" \
+        "mpvpaper-online"      "Live video — animated, downloaded online$(cur "$WALLPAPER_MODE" mpvpaper-online)" \
+        "swaybg-random-online" "Random stills — downloaded online$(cur "$WALLPAPER_MODE" swaybg-random-online)" \
+        "swaybg-random"        "Random stills — picked from your folder$(cur "$WALLPAPER_MODE" swaybg-random)" \
+        "swaybg-local"         "Fixed stills — wall and portrait_wall$(cur "$WALLPAPER_MODE" swaybg-local)" \
     ) || return 0
     [ -n "$sel" ] || return 0
     update WALLPAPER_MODE "$sel" || return 1
@@ -522,10 +495,10 @@ pick_wallpaper() {
 pick_fallback() {
     local sel
     sel=$(ui "Video fallback" --notags --menu \
-        "When no video matches the screen orientation, what should be preferred?" \
-        11 76 3 \
+        "When the matching video is unavailable, what should be preferred?" \
+        11 76 2 \
         "still" "Still image — sharper, no download$(cur "$VIDEO_FALLBACK_PREFERENCE" still)" \
-        "video" "The other orientation's video$(cur "$VIDEO_FALLBACK_PREFERENCE" video)" \
+        "video" "Video — try the other orientation's video$(cur "$VIDEO_FALLBACK_PREFERENCE" video)" \
     ) || return 0
     [ -n "$sel" ] && update VIDEO_FALLBACK_PREFERENCE "$sel"
 }
@@ -533,7 +506,7 @@ pick_fallback() {
 pick_wallpaper_dir() {
     local dir expanded
     dir=$(ui "Wallpaper folder" --inputbox \
-        "Folder scanned by the local wallpaper modes.\nAccepts an absolute path or one starting with ~/." \
+        "Folder scanned by the local wallpaper modes.\nUse an absolute path or start with ~/." \
         11 76 "$WALLPAPER_DIR") || return 0
     [ -n "$dir" ] || return 0
     expanded=$(normalize_dir "$dir")
@@ -551,7 +524,7 @@ pick_wallpaper_page() {
     local choice
     while :; do
         choice=$(ui "Wallpaper" --notags --menu \
-            "Mode, fallback behaviour, folder and reroll." \
+            "Source, fallback behaviour, folder and reroll." \
             14 76 5 \
             "mode"     "Mode — $(label_mode "$WALLPAPER_MODE")" \
             "fallback" "Video fallback — $(label_fallback "$VIDEO_FALLBACK_PREFERENCE")" \
@@ -568,144 +541,140 @@ pick_wallpaper_page() {
     done
 }
 
-pick_audio_page() {
+pick_cursor_page() {
     local choice
     while :; do
-        choice=$(ui "Audio" --notags --menu \
-            "Audio stack startup.\nLeave disabled when systemd already starts PipeWire." \
-            11 76 2 \
-            "login" "Audio at login — $(label_onoff "$AUDIO")" \
+        choice=$(ui "Cursor" --notags --menu \
+            "Theme and size. Changes apply immediately." \
+            13 76 3 \
+            "theme" "Theme — $CURSOR" \
+            "size"  "Size — ${CURSOR_SIZE} px" \
             "back"  "Back") || return 0
         case $choice in
-            login) pick_audio ;;
+            theme) pick_cursor_theme ;;
+            size)  pick_cursor_size ;;
             *)     return 0 ;;
         esac
     done
 }
 
-pick_cursor() {
-    local sel themes=() args=() t size
+pick_cursor_theme() {
+    local sel themes=() args=() t
     while IFS= read -r t; do themes+=("$t"); done < <(list_cursor_themes)
     [ ${#themes[@]} -gt 0 ] || themes=("$CURSOR")
     member "$CURSOR" "${themes[@]}" || themes+=("$CURSOR")
     for t in "${themes[@]}"; do args+=("$t" "$t$(cur "$CURSOR" "$t")"); done
-    sel=$(ui "Cursor theme" --notags --menu "Pick a cursor theme." 16 76 9 "${args[@]}") || return 0
+    sel=$(ui "Cursor theme" --notags --menu \
+        "Pick a cursor theme. Applies immediately." 16 76 9 "${args[@]}") || return 0
     [ -n "$sel" ] || return 0
-    if ! valid_value "$sel"; then
-        errbox "Value contains characters that cannot be stored in the session files."
-        return 1
-    fi
+    update CURSOR "$sel" || return 1
+    sync_cursor_gsettings
+}
 
-    size=$(ui "Cursor size" --notags --menu "Pick a cursor size (in pixels)." 14 56 6 \
+pick_cursor_size() {
+    local sel
+    sel=$(ui "Cursor size" --notags --menu \
+        "Pick a cursor size. Applies immediately." 14 60 6 \
         "16" "16 px$(cur "$CURSOR_SIZE" 16)" \
         "20" "20 px$(cur "$CURSOR_SIZE" 20)" \
         "24" "24 px$(cur "$CURSOR_SIZE" 24)" \
         "28" "28 px$(cur "$CURSOR_SIZE" 28)" \
         "32" "32 px$(cur "$CURSOR_SIZE" 32)" \
         "custom" "Custom size…") || return 0
-    if [ "$size" = custom ]; then
-        size=$(ui "Cursor size" --inputbox "Cursor size in pixels, 1-255 (for example 24):" 9 52 "$CURSOR_SIZE") || return 0
+    if [ "$sel" = custom ]; then
+        sel=$(ui "Cursor size" --inputbox \
+            "Pixels, 1-255 (for example 24):" 9 60 "$CURSOR_SIZE") || return 0
     fi
-    case $size in ''|*[!0-9]*) errbox "Cursor size must be a number."; return 1 ;; esac
-    if ! in_range "$size" 1 255; then
-        errbox "Cursor size must be between 1 and 255 pixels."
-        return 1
-    fi
-
-    local old_theme=$CURSOR old_size=$CURSOR_SIZE
-    CURSOR=$sel
-    CURSOR_SIZE=$size
-    if ! niri_fragment; then
-        CURSOR=$old_theme
-        CURSOR_SIZE=$old_size
-        errbox "The compositor rejected that cursor; nothing changed."
-        return 1
-    fi
-    if ! write_key CURSOR "$sel" >/dev/null || ! write_key CURSOR_SIZE "$size" >/dev/null; then
-        write_key CURSOR "$old_theme" >/dev/null 2>&1 || true
-        write_key CURSOR_SIZE "$old_size" >/dev/null 2>&1 || true
-        CURSOR=$old_theme
-        CURSOR_SIZE=$old_size
-        niri_fragment >/dev/null 2>&1 || true
-        errbox "Could not save cursor settings; nothing changed."
-        return 1
-    fi
-    apply_cursor
-    return 0
+    update CURSOR_SIZE "$sel" || return 1
+    sync_cursor_gsettings
 }
 
-pick_keyboard() {
-    local layout options old_layout=$XKB_LAYOUT old_options=$XKB_OPTIONS
+pick_keyboard_page() {
+    local choice
+    while :; do
+        choice=$(ui "Keyboard" --notags --menu \
+            "Layouts and XKB options. Changes apply immediately." \
+            13 76 3 \
+            "layout"  "Layout — $(label_layout "$XKB_LAYOUT")" \
+            "options" "Options — $(label_options "$XKB_OPTIONS")" \
+            "back"    "Back") || return 0
+        case $choice in
+            layout)  pick_keyboard_layout ;;
+            options) pick_keyboard_options ;;
+            *)       return 0 ;;
+        esac
+    done
+}
+
+pick_keyboard_layout() {
+    local layout
     layout=$(ui "Keyboard layout" --inputbox \
-        "Keyboard layouts, comma-separated (for example: us,fr).\nApplies immediately in niri; other toolkits pick it up at next login." \
-        11 76 "$XKB_LAYOUT") || return 0
+        "Layouts, comma-separated XKB codes (for example: us,fr).\nApplies immediately in Niri; other toolkits pick it up at next login." \
+        12 76 "$XKB_LAYOUT") || return 0
     [ -n "$layout" ] || return 0
+    update XKB_LAYOUT "$layout"
+}
+
+pick_keyboard_options() {
+    local options
     options=$(ui "Keyboard options" --inputbox \
         "Advanced XKB options, comma-separated. Leave empty for none.\nFor example: grp:rctrl_rshift_toggle" \
-        11 76 "$XKB_OPTIONS") || return 0
-    if ! valid_value "$layout" || ! valid_value "$options"; then
-        errbox "Value contains characters that cannot be stored in the session files."
-        return 1
-    fi
-
-    XKB_LAYOUT=$layout
-    XKB_OPTIONS=$options
-    if ! niri_fragment; then
-        XKB_LAYOUT=$old_layout
-        XKB_OPTIONS=$old_options
-        errbox "Invalid layout or options; previous value restored."
-        return 1
-    fi
-    if ! write_key XKB_LAYOUT "$layout" >/dev/null || ! write_key XKB_OPTIONS "$options" >/dev/null; then
-        write_key XKB_LAYOUT "$old_layout" >/dev/null 2>&1 || true
-        write_key XKB_OPTIONS "$old_options" >/dev/null 2>&1 || true
-        XKB_LAYOUT=$old_layout
-        XKB_OPTIONS=$old_options
-        niri_fragment >/dev/null 2>&1 || true
-        errbox "Could not save keyboard settings; nothing changed."
-        return 1
-    fi
-    return 0
+        12 76 "$XKB_OPTIONS") || return 0
+    update XKB_OPTIONS "$options"
 }
 
 pick_audio() {
     local sel
     sel=$(ui "Audio at login" --notags --menu \
-        "Should the audio stack be started manually at login?\nLeave this disabled when systemd already starts PipeWire." \
-        14 76 3 \
+        "Start PipeWire, WirePlumber and the PulseAudio bridge at login?\nLeave disabled when systemd already starts PipeWire." \
+        13 76 2 \
         "false" "Disabled — recommended on systemd$(cur "$AUDIO" false)" \
-        "true"  "Enabled — start PipeWire, WirePlumber and PulseAudio bridge$(cur "$AUDIO" true)" \
+        "true"  "Enabled — start PipeWire manually$(cur "$AUDIO" true)" \
     ) || return 0
     [ -n "$sel" ] && update AUDIO "$sel"
 }
 
 pick_night_light() {
-    local choice sel temp lat lon start end
+    local choice sel temp start end lat lon
+    local -a args
     while :; do
+        args=(
+            "mode" "Mode — $(label_night_mode "$NIGHT_LIGHT")"
+            "temp" "Temperature — ${NIGHT_LIGHT_TEMP} K"
+        )
+        case $NIGHT_LIGHT in
+            schedule)
+                args+=(
+                    "start" "Starts — ${NIGHT_LIGHT_START}"
+                    "end"   "Ends — ${NIGHT_LIGHT_END}"
+                )
+                ;;
+            off|false|on|always) ;;
+            *)
+                args+=(
+                    "lat" "Latitude — ${NIGHT_LIGHT_LAT:-not set}"
+                    "lon" "Longitude — ${NIGHT_LIGHT_LON:-not set}"
+                )
+                ;;
+        esac
+        args+=("back" "Back")
         choice=$(ui "Night light" --notags --menu \
-            "Warm the screen colour.\nCurrently: $(label_night)." \
-            17 76 7 \
-            "mode"  "Mode — $(label_night)" \
-            "temp"  "Colour temperature — ${NIGHT_LIGHT_TEMP} K" \
-            "start" "Night begins (24h) — ${NIGHT_LIGHT_START}" \
-            "end"   "Night ends (24h) — ${NIGHT_LIGHT_END}" \
-            "lat"   "Latitude — ${NIGHT_LIGHT_LAT:-not set}" \
-            "lon"   "Longitude — ${NIGHT_LIGHT_LON:-not set}" \
-            "back"  "Back") || return 0
+            "Warm the screen colour. Changes apply immediately.\nFor Auto, empty coordinates use the system timezone." \
+            16 76 6 "${args[@]}") || return 0
         case $choice in
             mode)
                 sel=$(ui "Night light mode" --notags --menu \
-                    "Auto follows sunrise/sunset from coordinates (machine-local) or your system timezone.\nSchedule uses fixed local times. On is always warm. Off disables." \
+                    "How should night light be controlled?" \
                     14 76 4 \
-                    "auto"     "Auto — solar times$(cur "$NIGHT_LIGHT" auto)" \
-                    "schedule" "Schedule — fixed local times$(cur "$NIGHT_LIGHT" schedule)" \
-                    "on"       "On — always warm$(cur "$NIGHT_LIGHT" on)" \
+                    "auto"     "Auto (solar) — sunrise and sunset$(cur "$NIGHT_LIGHT" auto)" \
+                    "schedule" "Scheduled — fixed start and end times$(cur "$NIGHT_LIGHT" schedule)" \
+                    "on"       "Always on$(cur "$NIGHT_LIGHT" on)" \
                     "off"      "Off$(cur "$NIGHT_LIGHT" off)") || continue
                 [ -n "$sel" ] && update NIGHT_LIGHT "$sel" && apply_night_light
                 ;;
             temp)
                 temp=$(ui "Colour temperature" --notags --menu \
-                    "Lower is warmer. 4000 K is a good default." 13 60 6 \
+                    "Lower values are warmer. 4000 K is the default." 13 60 6 \
                     "3000" "3000 K — very warm$(cur "$NIGHT_LIGHT_TEMP" 3000)" \
                     "3500" "3500 K — warm$(cur "$NIGHT_LIGHT_TEMP" 3500)" \
                     "4000" "4000 K — default$(cur "$NIGHT_LIGHT_TEMP" 4000)" \
@@ -713,24 +682,34 @@ pick_night_light() {
                     "5000" "5000 K — very mild$(cur "$NIGHT_LIGHT_TEMP" 5000)" \
                     "custom" "Custom temperature…") || continue
                 if [ "$temp" = custom ]; then
-                    temp=$(ui "Colour temperature" --inputbox "Temperature in kelvin (e.g. 4000):" 9 56 "$NIGHT_LIGHT_TEMP") || continue
+                    temp=$(ui "Colour temperature" --inputbox \
+                        "Temperature in kelvin, 1000-6500 (for example 4000):" \
+                        9 60 "$NIGHT_LIGHT_TEMP") || continue
                 fi
-                update NIGHT_LIGHT_TEMP "$temp" && apply_night_light
+                [ -n "$temp" ] && update NIGHT_LIGHT_TEMP "$temp" && apply_night_light
                 ;;
             start)
-                start=$(ui "Night begins" --inputbox "Evening start time, 24-hour HH:MM (for example 20:00):" 9 60 "$NIGHT_LIGHT_START") || continue
+                start=$(ui "Start time" --inputbox \
+                    "Evening start, 24-hour HH:MM (for example 20:00):" \
+                    9 60 "$NIGHT_LIGHT_START") || continue
                 [ -n "$start" ] && update NIGHT_LIGHT_START "$start" && apply_night_light
                 ;;
             end)
-                end=$(ui "Night ends" --inputbox "Morning end time, 24-hour HH:MM (for example 06:00):" 9 60 "$NIGHT_LIGHT_END") || continue
+                end=$(ui "End time" --inputbox \
+                    "Morning end, 24-hour HH:MM (for example 06:00):" \
+                    9 60 "$NIGHT_LIGHT_END") || continue
                 [ -n "$end" ] && update NIGHT_LIGHT_END "$end" && apply_night_light
                 ;;
             lat)
-                lat=$(ui "Night light location" --inputbox "Latitude between -90 and 90 (for example 36.7), or empty to unset and use the system timezone:" 9 60 "$NIGHT_LIGHT_LAT") || continue
+                lat=$(ui "Latitude" --inputbox \
+                    "Between -90 and 90 (for example 36.7).\nLeave empty to use the system timezone." \
+                    10 60 "$NIGHT_LIGHT_LAT") || continue
                 update NIGHT_LIGHT_LAT "$lat" && apply_night_light
                 ;;
             lon)
-                lon=$(ui "Night light location" --inputbox "Longitude between -180 and 180 (for example 3.08), or empty to unset and use the system timezone:" 9 60 "$NIGHT_LIGHT_LON") || continue
+                lon=$(ui "Longitude" --inputbox \
+                    "Between -180 and 180 (for example 3.08).\nLeave empty to use the system timezone." \
+                    10 60 "$NIGHT_LIGHT_LON") || continue
                 update NIGHT_LIGHT_LON "$lon" && apply_night_light
                 ;;
             *) return 0 ;;
@@ -739,34 +718,41 @@ pick_night_light() {
 }
 
 apply_all() {
-    apply_cursor
-    apply_wallpaper
-    apply_night_light
-    ui "Apply" --msgbox \
-        "Applied.\n\nCursor and night light are live. The wallpaper is being switched in the background." \
-        11 70
+    local rc=0
+    apply_cursor || rc=1
+    apply_wallpaper || rc=1
+    apply_night_light || rc=1
+    if [ "$rc" -eq 0 ]; then
+        ui "Applied" --msgbox \
+            "Changes are live.\n\nThe wallpaper is being switched in the background." \
+            10 70
+    else
+        ui "Applied with issues" --msgbox \
+            "Some changes could not be applied.\n\nSettings stay saved for next login; check the messages shown." \
+            11 70
+    fi
 }
 
 main_menu() {
     local choice
     while :; do
-        choice=$(ui "Overview" --notags --menu \
-            "Session settings — saved immediately and kept for future sessions." \
+        choice=$(ui "Session settings" --notags --menu \
+            "Changes are saved immediately and kept for future sessions." \
             18 76 9 \
-            "wallpaper" "$(printf '%-18s %s' 'Wallpaper' "$(label_mode "$WALLPAPER_MODE")")" \
-            "cursor"    "$(printf '%-18s %s' 'Cursor' "$CURSOR · ${CURSOR_SIZE} px")" \
-            "keyboard"  "$(printf '%-18s %s' 'Keyboard' "$(label_layout "$XKB_LAYOUT") · $(label_options "$XKB_OPTIONS")")" \
-            "audio"     "$(printf '%-18s %s' 'Audio' "$(label_onoff "$AUDIO")")" \
-            "night"     "$(printf '%-18s %s' 'Night light' "$(label_night)")" \
-            "network"   "$(printf '%-18s %s' 'Network' "$(label_network)")" \
-            "bluetooth" "$(printf '%-18s %s' 'Bluetooth' "$(label_bluetooth)")" \
-            "apply"     "Apply everything now" \
+            "wallpaper" "$(row 'Wallpaper' "$(label_mode "$WALLPAPER_MODE")")" \
+            "cursor"    "$(row 'Cursor' "$CURSOR · ${CURSOR_SIZE} px")" \
+            "keyboard"  "$(row 'Keyboard' "$(label_layout "$XKB_LAYOUT") · $(label_options "$XKB_OPTIONS")")" \
+            "audio"     "$(row 'Audio at login' "$(label_onoff "$AUDIO")")" \
+            "night"     "$(row 'Night light' "$(label_night_summary)")" \
+            "network"   "$(row 'Network' 'Open network settings')" \
+            "bluetooth" "$(row 'Bluetooth' 'Open Bluetooth settings')" \
+            "apply"     "Apply all changes now" \
             "quit"      "Exit") || break
         case $choice in
             wallpaper) pick_wallpaper_page ;;
-            cursor)    pick_cursor ;;
-            keyboard)  pick_keyboard ;;
-            audio)     pick_audio_page ;;
+            cursor)    pick_cursor_page ;;
+            keyboard)  pick_keyboard_page ;;
+            audio)     pick_audio ;;
             night)     pick_night_light ;;
             network)   open_tui nmtui ;;
             bluetooth) open_tui bluetui ;;
