@@ -131,6 +131,9 @@ fi
 # Idle management: dim, lock (lock-screen/swaylock), monitors off. Config: ~/.config/swayidle/config
 have swayidle && swayidle -w &
 
+# GameSir G7 SE drops off USB under xpad unless its evdev node is held open.
+pgrep -f gamesir-keepalive >/dev/null 2>&1 || ~/.local/bin/gamesir-keepalive &
+
 if have waybar; then
     waybar -c "$HOME/.config/waybar/notch-config" -s "$HOME/.config/waybar/style.css" &
 fi

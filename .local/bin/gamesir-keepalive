@@ -1,0 +1,11 @@
+#!/bin/bash
+# GameSir G7 SE keepalive under xpad: hold the evdev node open so xpad's
+# open/wake packet is sent (a game opening the pad does the same).
+# cat blocks on read (no CPU); on unplug it exits and we reopen the new node.
+while true; do
+    for dev in /dev/input/by-id/*GameSir*-event-joystick; do
+        [ -e "$dev" ] || continue
+        cat "$dev" >/dev/null 2>&1
+    done
+    sleep 0.5
+done
