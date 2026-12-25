@@ -103,7 +103,7 @@ is_junk_file() {
 
 is_template_file() {
     case $1 in
-        .config/qt5ct/qt5ct.conf|.config/qt6ct/qt6ct.conf|.config/pipewire/pipewire.conf.d/20-ath-m40x-eq.conf) return 0 ;;
+        .config/qt5ct/qt5ct.conf|.config/qt6ct/qt6ct.conf|.config/pipewire/pipewire.conf.d/20-ath-m40x-eq.conf|.config/pipewire/pipewire.conf.d/30-bt-jieli-eq.conf|.config/pipewire/pipewire.conf.d/40-jbl-tune510bt-eq.conf) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -344,7 +344,7 @@ doctor() {
     info "  .config/session.env                 WALLPAPER_DIR, keyboard, night-light mode/temp"
     info "                                      (coordinates: session.local.env or system timezone)"
     info "  .config/pipewire/pipewire.conf.d/   headphone EQ profile (ATH-M40x)"
-    info "  templated by this installer: qt5ct/qt6ct conf, 20-ath-m40x-eq.conf (@HOME@)"
+    info "  templated by this installer: qt5ct/qt6ct conf, 20/30/40 PipeWire EQ confs (@HOME@)"
 
     if [ -n "$missing_required" ]; then
         deps_command

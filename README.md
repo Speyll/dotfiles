@@ -44,7 +44,7 @@ I use it across the desktop so the terminal, editor, launcher, notifications and
 
 No dotfiles manager. The repository mirrors `$HOME`. Run `./install.sh` to deploy it: it auto-discovers every file, copies it to the same relative path under `$HOME` (no per-file manifest to maintain), applies the few exceptions below, and regenerates the Niri session fragment. Options: `--dry-run`, `--check` (report drift), `--doctor` (OS + dependency check, with the exact install command for your distro), `--deps` (offer to install missing required packages via sudo), `--extras` (also run the fonts/cursors clone scripts), `--firefox` (also enable Firefox's legacy stylesheet pref in `user.js`). A display-manager session entry ships in `.local/share/wayland-sessions/speyll.desktop`; if your DM ignores user session dirs, copy it to `/usr/share/wayland-sessions/` with sudo. Manual copying still works, subject to the exceptions:
 
-- `qt5ct.conf`, `qt6ct.conf` and the PipeWire EQ config contain `@HOME@` placeholders — only `install.sh` expands them.
+- `qt5ct.conf`, `qt6ct.conf` and the PipeWire EQ configs (20/30/40) contain `@HOME@` placeholders — only `install.sh` expands them.
 - Firefox: copy `chrome/userChrome.css` into your profile's `chrome/` directory (`install.sh` does this when it finds a profile) and enable `toolkit.legacyUserProfileCustomizations.stylesheets` in `about:config`.
 - `.local/bin/*` need their executable bits.
 - Runtime state and machine-local files (`recent-files.conf`, `gtkfilechooser.ini`, `session.local.env`, `outputs.local.kdl`, `niri/session.kdl`) are excluded and gitignored.
