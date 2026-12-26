@@ -1,31 +1,32 @@
 #!/bin/sh
 # install.sh — deploy this dotfiles repo into $HOME.
 #
-# The repo mirrors $HOME, so deployment is auto-discovery: every file is
-# copied to the same relative path under $HOME, except a short exception
-# list (root non-deployables, runtime state files, @HOME@-templated files,
-# the Firefox profile location, and the generated niri session fragment).
-# There is no per-file manifest to drift out of sync with the tree.
+# Auto-discovery: every file in the repo is copied to the same relative path
+# under $HOME, except root files, runtime state, and @HOME@ templates.
+# Pass PATH arguments to filter (substring match on repo-relative path).
 #
 # Usage:
-#   ./install.sh            copy files into $HOME (default)
-#   ./install.sh --dry-run  print what would happen, change nothing
-#   ./install.sh --check    report missing/differing files, change nothing
-#   ./install.sh --doctor   check OS and external dependencies, change nothing
-#   ./install.sh --deps     offer to install missing required packages (sudo), then exit
-#   ./install.sh --extras   also install the Speyll fonts/cursors (git clone)
-#   ./install.sh --firefox  also enable Firefox's legacy stylesheet pref
+#   ./install.sh [PATH...]       deploy (optionally only matching files)
+#   ./install.sh --dry-run       show what would happen, change nothing
+#   ./install.sh --check         report missing/differing files, change nothing
+#   ./install.sh --doctor        check OS and dependencies, change nothing
+#   ./install.sh --deps          offer to install missing packages (sudo)
+#   ./install.sh --extras        also install Speyll fonts/cursors
+#   ./install.sh --firefox       deploy Firefox userChrome.css + enable pref
+#   ./install.sh --except PAT    exclude paths matching PAT
+#
+# Examples:
+#   ./install.sh -eq.conf                # only EQ configs
+#   ./install.sh .config/pipewire/       # only pipewire
+#   ./install.sh --except waybar         # everything except waybar
+#   ./install.sh --check .config/niri/   # check niri only
 
 set -eu
 
 SRC_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 DEST_HOME=$HOME
-DRY_RUN=0
-CHECK=0
-DOCTOR=0
-DEPS=0
-EXTRAS=0
-FIREFOX_PREF=0
+DRY_RUN=0; CHECK=0; DOCTOR=0; DEPS=0; EXTRAS=0; FIREFOX=0
+FILTER=""; EXCEPT=""
 
 usage() {
     awk 'NR < 2 { next } /^set -eu$/ { exit } { sub(/^# ?/, ""); print }' "$0"
@@ -38,22 +39,20 @@ while [ $# -gt 0 ]; do
         --doctor)   DOCTOR=1 ;;
         --deps)     DEPS=1 ;;
         --extras)   EXTRAS=1 ;;
-        --firefox)  FIREFOX_PREF=1 ;;
+        --firefox)  FIREFOX=1 ;;
+        --except)   EXCEPT="$EXCEPT $2"; shift ;;
         --help|-h)  usage; exit 0 ;;
-        *) echo "install.sh: unknown option: $1" >&2; usage >&2; exit 2 ;;
+        -*)         echo "install.sh: unknown option: $1" >&2; usage >&2; exit 2 ;;
+        *)          FILTER="$FILTER $1" ;;
     esac
     shift
 done
 
 case $DEST_HOME in
-    ''|/)
-        echo "install.sh: refusing to run with an empty or root HOME" >&2
-        exit 1
-        ;;
+    ''|/) echo "install.sh: refusing to run with an empty or root HOME" >&2; exit 1 ;;
 esac
 
-# Normalize trailing slashes so the same-directory guard below cannot be
-# bypassed with e.g. HOME=/path/to/repo/.
+# Normalize trailing slashes so the same-directory guard cannot be bypassed.
 while [ "$DEST_HOME" != / ]; do
     case $DEST_HOME in
         */) DEST_HOME=${DEST_HOME%/} ;;
@@ -61,7 +60,7 @@ while [ "$DEST_HOME" != / ]; do
     esac
 done
 
-same_dir() { # physical path comparison (follows symlinks, trailing slashes)
+same_dir() {
     [ -d "$1" ] && [ -d "$2" ] &&
         [ "$(CDPATH='' cd -- "$1" 2>/dev/null && pwd -P)" = "$(CDPATH='' cd -- "$2" 2>/dev/null && pwd -P)" ]
 }
@@ -72,7 +71,7 @@ if [ "$DEST_HOME" = "$SRC_DIR" ] || same_dir "$DEST_HOME" "$SRC_DIR"; then
 fi
 
 if [ "$CHECK" = 1 ] && [ "$DRY_RUN" = 1 ]; then
-    echo "install.sh: warning: --dry-run ignored with --check (check never changes anything)" >&2
+    echo "install.sh: warning: --dry-run ignored with --check" >&2
     DRY_RUN=0
 fi
 
@@ -86,10 +85,12 @@ is_root_excluded() {
 }
 
 is_state_file() {
-    # Runtime state plus machine-local files: never deployed from the repo
-    # copy and never overwritten in $HOME (they are per-machine by design).
     case $1 in
-        .config/pcmanfm-qt/default/recent-files.conf|.config/gtk-2.0/gtkfilechooser.ini|.config/session.local.env|.config/niri/outputs.local.kdl|.config/niri/session.kdl) return 0 ;;
+        .config/pcmanfm-qt/default/recent-files.conf|\
+        .config/gtk-2.0/gtkfilechooser.ini|\
+        .config/session.local.env|\
+        .config/niri/outputs.local.kdl|\
+        .config/niri/session.kdl) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -103,18 +104,32 @@ is_junk_file() {
 
 is_template_file() {
     case $1 in
-        .config/qt5ct/qt5ct.conf|.config/qt6ct/qt6ct.conf|.config/pipewire/pipewire.conf.d/20-ath-m40x-eq.conf|.config/pipewire/pipewire.conf.d/30-bt-jieli-eq.conf|.config/pipewire/pipewire.conf.d/40-jbl-tune510bt-eq.conf) return 0 ;;
+        .config/qt5ct/qt5ct.conf|\
+        .config/qt6ct/qt6ct.conf|\
+        .config/pipewire/pipewire.conf.d/20-ath-m40x-eq.conf|\
+        .config/pipewire/pipewire.conf.d/30-bt-jieli-eq.conf|\
+        .config/pipewire/pipewire.conf.d/40-jbl-tune510bt-eq.conf) return 0 ;;
         *) return 1 ;;
     esac
 }
 
 is_chmod_file() {
     case $1 in
-        # Sourced libraries are deliberately not executable (644 in git);
-        # chmodding/checking them would only create mode drift.
         .local/bin/*) return 0 ;;
         *) return 1 ;;
     esac
+}
+
+# rel -> 0 include, 1 exclude. EXCEPT wins over FILTER; empty FILTER means all.
+matches_filter() {
+    for p in $EXCEPT; do
+        case $1 in *"$p"*) return 1 ;; esac
+    done
+    [ -z "$FILTER" ] && return 0
+    for p in $FILTER; do
+        case $1 in *"$p"*) return 0 ;; esac
+    done
+    return 1
 }
 
 # --- Helpers ----------------------------------------------------------------
@@ -122,10 +137,9 @@ is_chmod_file() {
 info() { printf '%s\n' "$*"; }
 warn() { printf 'install.sh: warning: %s\n' "$*" >&2; }
 
-# Escape &, | and \ for use as a sed replacement string.
 esc_home=$(printf '%s' "$DEST_HOME" | sed 's/[&|\\]/\\&/g')
 
-render_template() { # src dst ($@HOME@ -> $DEST_HOME)
+render_template() { # rel dst
     sed "s|@HOME@|$esc_home|g" "$SRC_DIR/$1" > "$2"
 }
 
@@ -136,9 +150,9 @@ deploy_one() { # rel
 
     if [ "$DRY_RUN" = 1 ]; then
         if is_template_file "$rel"; then
-            info "would template $rel -> $dst (@HOME@ -> $DEST_HOME)"
+            info "would template $rel"
         else
-            info "would copy $rel -> $dst"
+            info "would copy $rel"
         fi
         return 0
     fi
@@ -147,41 +161,56 @@ deploy_one() { # rel
 
     tmp=""
     if is_template_file "$rel"; then
-        if ! tmp=$(mktemp "${TMPDIR:-/tmp}/dotfiles.XXXXXX"); then
-            warn "could not create temp file for $rel"
-            return 1
-        fi
+        tmp=$(mktemp "${TMPDIR:-/tmp}/dotfiles.XXXXXX") || { warn "mktemp failed: $rel"; return 1; }
         if ! render_template "$rel" "$tmp" || ! chmod 644 "$tmp"; then
-            rm -f "$tmp"
-            warn "could not render template $rel"
-            return 1
+            rm -f "$tmp"; warn "template render failed: $rel"; return 1
         fi
         src=$tmp
     fi
-    # Remove an existing symlink first: cp onto a symlink would follow it and
-    # write through to whatever it points at.
+
     [ -L "$dst" ] && rm -f "$dst"
     if [ -d "$dst" ]; then
         [ -n "$tmp" ] && rm -f "$tmp"
-        warn "destination $dst is a directory; skipping $rel"
-        return 1
+        warn "$dst is a directory; skipping $rel"; return 1
     fi
     if ! cp "$src" "$dst"; then
         [ -n "$tmp" ] && rm -f "$tmp"
-        warn "could not copy $rel -> $dst"
-        return 1
+        warn "copy failed: $rel"; return 1
     fi
     [ -n "$tmp" ] && rm -f "$tmp"
 
     if is_chmod_file "$rel"; then
         chmod +x "$dst"
     fi
+    return 0
 }
+
+check_one() { # rel -> 0 ok
+    rel=$1
+    dst=$DEST_HOME/$rel
+    if [ ! -f "$dst" ]; then
+        info "MISSING  $rel"; return 1
+    fi
+    if is_template_file "$rel"; then
+        tmp=$(mktemp "${TMPDIR:-/tmp}/dotfiles.XXXXXX")
+        render_template "$rel" "$tmp"
+        cmp -s "$tmp" "$dst"; rc=$?
+        rm -f "$tmp"
+        [ $rc = 0 ] && return 0
+        info "DIFFERS  $rel (templated)"; return 1
+    fi
+    cmp -s "$SRC_DIR/$rel" "$dst" || { info "DIFFERS  $rel"; return 1; }
+    if is_chmod_file "$rel" && [ ! -x "$dst" ]; then
+        info "NOT-EXEC $rel"; return 1
+    fi
+    return 0
+}
+
+# --- Firefox + generated session fragment -----------------------------------
 
 deploy_firefox() {
     src=$SRC_DIR/.config/mozilla/firefox/chrome/userChrome.css
     [ -f "$src" ] || return 0
-
     found=0
     for profile in "$DEST_HOME/.config/mozilla/firefox"/*.default* \
                    "$DEST_HOME/.mozilla/firefox"/*.default*; do
@@ -189,31 +218,28 @@ deploy_firefox() {
         found=1
         dst=$profile/chrome/userChrome.css
         if [ "$DRY_RUN" = 1 ]; then
-            info "would copy $src -> $dst (Firefox profile)"
-            [ "$FIREFOX_PREF" = 1 ] && info "would ensure legacy stylesheet pref in $profile/user.js"
-        else
-            mkdir -p "$(dirname -- "$dst")"
-            cp "$src" "$dst"
-            info "firefox: installed userChrome.css into ${profile##*/}"
-            if [ "$FIREFOX_PREF" = 1 ]; then
-                pref=$profile/user.js
-                if grep -q 'toolkit.legacyUserProfileCustomizations.stylesheets' "$pref" 2>/dev/null; then
-                    info "firefox: legacy stylesheet pref already present in ${profile##*/}/user.js"
-                else
-                    printf 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);\n' >> "$pref"
-                    info "firefox: enabled legacy stylesheet pref in ${profile##*/}/user.js"
-                fi
+            info "would install userChrome.css -> ${profile##*/}"
+            [ "$FIREFOX" = 1 ] && info "would set legacy stylesheet pref in ${profile##*/}/user.js"
+            continue
+        fi
+        mkdir -p "$(dirname -- "$dst")"
+        cp "$src" "$dst" || { warn "firefox: copy failed into ${profile##*/}"; continue; }
+        info "firefox: userChrome.css -> ${profile##*/}"
+        if [ "$FIREFOX" = 1 ]; then
+            pref=$profile/user.js
+            if grep -q 'toolkit.legacyUserProfileCustomizations.stylesheets' "$pref" 2>/dev/null; then
+                info "firefox: pref already in ${profile##*/}/user.js"
+            else
+                printf 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);\n' >> "$pref"
+                info "firefox: pref enabled in ${profile##*/}/user.js"
             fi
         fi
     done
-
     if [ "$found" = 0 ]; then
         if [ "$DRY_RUN" = 1 ]; then
-            info "no Firefox profile found (dry-run: nothing to copy)"
+            info "no Firefox profile found"
         else
-            warn "no Firefox profile found under ~/.config/mozilla/firefox or ~/.mozilla/firefox;"
-            warn "copy chrome/userChrome.css into a profile's chrome/ directory yourself and"
-            warn "enable toolkit.legacyUserProfileCustomizations.stylesheets in about:config."
+            warn "no Firefox profile found; copy userChrome.css manually and enable toolkit.legacyUserProfileCustomizations.stylesheets"
         fi
     fi
 }
@@ -221,35 +247,25 @@ deploy_firefox() {
 sync_session_fragment() {
     settings=$DEST_HOME/.local/bin/speshell-settings
     if [ "$DRY_RUN" = 1 ]; then
-        info "would run: speshell-settings --sync (regenerate niri/session.kdl)"
+        info "would regenerate niri/session.kdl"
         return 0
     fi
-    if [ -x "$settings" ]; then
-        # NOTE: do not pre-remove the deployed fragment. The generator
-        # writes a temp file and mv-replaces it atomically. If validation
-        # fails, the old fragment must survive untouched — removing it first
-        # would leave niri with no user config at all.
-        if ! HOME=$DEST_HOME XDG_CONFIG_HOME=$DEST_HOME/.config \
-                "$settings" --sync >/dev/null 2>&1; then
-            warn "session.kdl regeneration failed; previous fragment kept (non-fatal)"
-        fi
+    [ -x "$settings" ] || return 0
+    # Do not pre-remove session.kdl: the generator mv-replaces atomically,
+    # so a validation failure keeps the previous fragment intact.
+    if ! HOME=$DEST_HOME XDG_CONFIG_HOME=$DEST_HOME/.config \
+            "$settings" --sync >/dev/null 2>&1; then
+        warn "session.kdl regeneration failed; previous fragment kept"
     fi
 }
 
-# --- Doctor -----------------------------------------------------------------
+# --- Dependency checks ------------------------------------------------------
 
-# Sets globals: missing_required, missing_optional.
-# Required = the session scripts invoke these unguarded. Optional =
-# every use site is feature-guarded (command -v / [ -n ... ]) so the
-# session still starts without them, just without that feature.
 compute_missing() {
     missing_required=""
     for cmd in niri niri-session foot fuzzel fnott wl-paste dbus-update-activation-environment git; do
         command -v "$cmd" >/dev/null 2>&1 || missing_required="$missing_required $cmd"
     done
-    # flock and busctl are optional: every use site is guarded (wallpaper
-    # serialization warns and continues; busctl use is behind has_systemd).
-    # grim + ImageMagick are optional: lock-screen falls back to plain swaylock.
     missing_optional=""
     for cmd in waybar wlsunset cliphist gnome-keyring-daemon \
                brightnessctl playerctl wpctl curl setsid whiptail nmtui \
@@ -263,27 +279,21 @@ compute_missing() {
 }
 
 distro_family() {
-    if [ "$(uname -s)" = "FreeBSD" ]; then
-        echo freebsd
-        return
-    fi
-    _df_id=$(sed -n 's/^ID=//p' /etc/os-release 2>/dev/null | head -n 1 | tr -d '"')
-    case $_df_id in
+    [ "$(uname -s)" = "FreeBSD" ] && { echo freebsd; return; }
+    _id=$(sed -n 's/^ID=//p' /etc/os-release 2>/dev/null | head -n1 | tr -d '"')
+    case $_id in
         arch|cachyos|endeavouros|manjaro) echo arch; return ;;
         fedora) echo fedora; return ;;
         void) echo void; return ;;
     esac
-    # Derivatives (Manjaro & friends): fall back to ID_LIKE.
-    _df_like=$(sed -n 's/^ID_LIKE=//p' /etc/os-release 2>/dev/null | head -n 1 | tr -d '"')
-    case $_df_like in
+    _like=$(sed -n 's/^ID_LIKE=//p' /etc/os-release 2>/dev/null | head -n1 | tr -d '"')
+    case $_like in
         *arch*) echo arch ;;
         *fedora*) echo fedora ;;
         *) echo unknown ;;
     esac
 }
 
-# Sets globals DEPS_PKGS and DEPS_CMD (empty command for unknown families)
-# from the current $missing_required.
 deps_command() {
     _family=$(distro_family)
     DEPS_PKGS=""
@@ -292,11 +302,9 @@ deps_command() {
             niri-session) _pkg=niri ;;
             wl-paste) _pkg=wl-clipboard ;;
             dbus-update-activation-environment)
-                if [ "$_family" = fedora ]; then _pkg=dbus-tools; else _pkg=dbus; fi
-                ;;
+                [ "$_family" = fedora ] && _pkg=dbus-tools || _pkg=dbus ;;
             *) _pkg=$cmd ;;
         esac
-        # niri-session ships inside the niri package: dedupe.
         case " $DEPS_PKGS " in
             *" $_pkg "*) ;;
             *) DEPS_PKGS="$DEPS_PKGS $_pkg" ;;
@@ -314,64 +322,44 @@ deps_command() {
 doctor() {
     info "== install.sh --doctor =="
     info "OS: $(uname -s) $(uname -r)"
-    if [ -f /etc/os-release ]; then
-        info "distro: $(sed -n 's/^PRETTY_NAME=//p' /etc/os-release | head -n 1 | tr -d '\"')"
-    fi
+    [ -f /etc/os-release ] && info "distro: $(sed -n 's/^PRETTY_NAME=//p' /etc/os-release | head -n1 | tr -d '\"')"
     info "installing into: $DEST_HOME"
 
     compute_missing
-    if command -v niri >/dev/null 2>&1; then
-        info "compositor: niri found"
-    fi
-    if [ -n "$missing_required" ]; then
-        info "missing REQUIRED dependencies:$missing_required"
-    else
-        info "required dependencies: all found"
-    fi
-    if [ -n "$missing_optional" ]; then
-        info "missing optional dependencies:$missing_optional"
-    else
-        info "optional dependencies: all found"
-    fi
-    if [ -n "$missing_required$missing_optional" ]; then
+    [ -n "$missing_required" ] && info "missing REQUIRED:$missing_required" || info "required deps: all found"
+    [ -n "$missing_optional" ] && info "missing optional:$missing_optional" || info "optional deps: all found"
+    [ -n "$missing_required$missing_optional" ] && \
         info "install hints: arch/cachyos=pacman, fedora=dnf, void=xbps-install, freebsd=pkg"
-    fi
 
     info ""
-    info "machine-specific values to audit before copying (README.md):"
-    info "  .config/niri/outputs.kdl            monitor names, rotation, scale"
-    info "  .config/niri/config.kdl             tablet/touch map-to-output"
-    info "  .config/session.env                 WALLPAPER_DIR, keyboard, night-light mode/temp"
-    info "                                      (coordinates: session.local.env or system timezone)"
-    info "  .config/pipewire/pipewire.conf.d/   headphone EQ profile (ATH-M40x)"
-    info "  templated by this installer: qt5ct/qt6ct conf, 20/30/40 PipeWire EQ confs (@HOME@)"
+    info "machine-specific values to audit before copying:"
+    info "  .config/niri/outputs.kdl    monitor names, rotation, scale"
+    info "  .config/niri/config.kdl     tablet/touch map-to-output"
+    info "  .config/session.env         WALLPAPER_DIR, keyboard, night-light"
+    info "  .config/pipewire/           headphone EQ profile"
+    info "  templated by installer:     qt5ct/qt6ct conf, pipewire EQ confs (@HOME@)"
 
     if [ -n "$missing_required" ]; then
         deps_command
         if [ -n "$DEPS_CMD" ]; then
-            info "install missing required packages with: $DEPS_CMD"
-            info "(or re-run with --deps to confirm here)"
+            info "install with: $DEPS_CMD"
         else
-            info "unknown distro family; needed packages:$DEPS_PKGS"
+            info "unknown distro; needed packages:$DEPS_PKGS"
         fi
     fi
 
-    # .desktop files referenced by mimeapps.list that are neither shipped
-    # in this repo nor installed system-wide (e.g. torrent.desktop).
     if [ -f "$SRC_DIR/.config/mimeapps.list" ]; then
         for desktop in $(grep -oE '[A-Za-z0-9._-]+\.desktop' "$SRC_DIR/.config/mimeapps.list" | sort -u); do
             [ -f "$SRC_DIR/.local/share/applications/$desktop" ] && continue
             [ -f "$DEST_HOME/.local/share/applications/$desktop" ] && continue
             [ -f "/usr/share/applications/$desktop" ] && continue
-            info "mimeapps: $desktop is not shipped in this repo and not found in /usr/share/applications (install its package or drop the association)"
+            info "mimeapps: $desktop not shipped and not in /usr/share/applications"
         done
     fi
 
-    # Resolve WALLPAPER_DIR from the deployed session.env (it may use
-    # $HOME / ${XDG_PICTURES_DIR:-...} forms) instead of assuming a default.
     _wall_dir=$DEST_HOME/Pictures/walls
     if [ -f "$DEST_HOME/.config/session.env" ]; then
-        _wall_raw=$(sed -n 's/^WALLPAPER_DIR="\(.*\)"$/\1/p' "$DEST_HOME/.config/session.env" | head -n 1)
+        _wall_raw=$(sed -n 's/^WALLPAPER_DIR="\(.*\)"$/\1/p' "$DEST_HOME/.config/session.env" | head -n1)
         case $_wall_raw in
             '${XDG_PICTURES_DIR:-$HOME/Pictures}'/*)
                 _wall_dir="${XDG_PICTURES_DIR:-$DEST_HOME/Pictures}/${_wall_raw##*/}" ;;
@@ -381,145 +369,83 @@ doctor() {
             *) _wall_dir=$DEST_HOME/$_wall_raw ;;
         esac
     fi
-    if [ ! -d "$_wall_dir" ]; then
-        info "wallpaper: $_wall_dir does not exist yet (online feeds still work; local modes need this directory)"
-    fi
+    [ -d "$_wall_dir" ] || info "wallpaper dir $_wall_dir does not exist yet"
 
-    cursor_name=$(sed -n 's/^CURSOR="\(.*\)"$/\1/p' "$DEST_HOME/.config/session.env" 2>/dev/null | head -n 1)
+    cursor_name=$(sed -n 's/^CURSOR="\(.*\)"$/\1/p' "$DEST_HOME/.config/session.env" 2>/dev/null | head -n1)
     if [ -n "$cursor_name" ] && [ ! -d "$DEST_HOME/.local/share/icons/$cursor_name" ]; then
-        info "cursor theme $cursor_name not found in $DEST_HOME/.local/share/icons (run install.sh --extras)"
+        info "cursor theme $cursor_name not found (run --extras)"
     fi
 
     [ -z "$missing_required" ]
 }
 
 install_deps() {
-    # Relies on compute_missing globals (doctor() ran first in main).
-    [ -n "${missing_required+x}" ] || compute_missing
+    compute_missing
     if [ -z "$missing_required" ]; then
-        info "install.sh: all required dependencies already present"
+        info "all required dependencies present"
         return 0
     fi
     deps_command
     if [ -z "$DEPS_CMD" ]; then
-        warn "unknown distro family; install these packages manually:$DEPS_PKGS"
+        warn "unknown distro; install manually:$DEPS_PKGS"
         return 0
     fi
     info "missing required:$missing_required"
     info "would run: $DEPS_CMD"
-    if [ "$DRY_RUN" = 1 ]; then
-        return 0
-    fi
-    if [ ! -t 0 ]; then
-        warn "--deps needs an interactive terminal; run manually: $DEPS_CMD"
-        return 0
-    fi
-    command -v sudo >/dev/null 2>&1 || {
-        warn "sudo not found; run manually: $DEPS_CMD"
-        return 0
-    }
-    printf 'Run this now with sudo? [y/N] '
+    [ "$DRY_RUN" = 1 ] && return 0
+    [ -t 0 ] || { warn "needs interactive terminal; run: $DEPS_CMD"; return 0; }
+    command -v sudo >/dev/null || { warn "sudo not found; run: $DEPS_CMD"; return 0; }
+    printf 'Run now with sudo? [y/N] '
     read -r _ans || _ans=""
     case $_ans in
-        y|Y|yes|YES) $DEPS_CMD ;; # word-splitting intentional: flat pkg list
-        *) info "skipped (run manually: $DEPS_CMD)" ;;
+        y|Y|yes|YES) $DEPS_CMD ;;
+        *) info "skipped" ;;
     esac
 }
 
-# Clone (depth 1) or update a Speyll extras repo and merge-copy its files
-# into the destination share dir. The temp clone lives inside the
-# destination and is removed afterwards; the copy skips .git by name.
-install_extras_repo() { # $1=url $2=temp-name $3=dest-dir $4=label
-    _url=$1; _tmp=$3/$2; _dest=$3; _label=$4
+# --- Extras (Speyll fonts/cursors) ------------------------------------------
+
+install_extras_repo() { # url dest label
+    _url=$1; _dest=$2; _label=$3
     if [ "$DRY_RUN" = 1 ]; then
-        info "would install $_label from $_url into $_dest"
+        info "would install $_label from $_url"
         return 0
     fi
-    mkdir -p "$_dest" || { warn "extras: cannot create $_dest"; return 1; }
-    if [ -d "$_tmp/.git" ] && (cd "$_tmp" && GIT_TERMINAL_PROMPT=0 git pull --ff-only >/dev/null 2>&1); then
-        : # updated in place
-    else
+    mkdir -p "$_dest" || { warn "cannot create $_dest"; return 1; }
+    _tmp=$(mktemp -d "${TMPDIR:-/tmp}/extras.XXXXXX")
+    if ! GIT_TERMINAL_PROMPT=0 git clone --depth 1 "$_url" "$_tmp" >/dev/null 2>&1; then
         rm -rf "$_tmp"
-        GIT_TERMINAL_PROMPT=0 git clone --depth 1 "$_url" "$_tmp" >/dev/null 2>&1 ||
-            { warn "extras: clone failed for $_label ($_url)"; return 1; }
-    fi
-    set -- "$_tmp"/*
-    if [ ! -e "$1" ]; then
-        warn "extras: $_label clone produced no files"
-        rm -rf "$_tmp"
+        warn "clone failed: $_label ($_url)"
         return 1
     fi
-    # Merge-copy per entry (not mv): family/theme subdirs already in DEST
-    # must update in place; mv refuses to overwrite non-empty directories.
-    for _entry in "$_tmp"/* "$_tmp"/.[!.]* "$_tmp"/..?*; do
-        [ -e "$_entry" ] || continue
-        case ${_entry##*/} in
-            .git) continue ;;
-        esac
-        cp -R "$_entry" "$_dest"/ || {
-            warn "extras: failed to install $_label files"
-            rm -rf "$_tmp"
-            return 1
-        }
+    for _e in "$_tmp"/* "$_tmp"/.[!.]*; do
+        [ -e "$_e" ] || continue
+        cp -R "$_e" "$_dest"/ || { rm -rf "$_tmp"; warn "copy failed: $_label"; return 1; }
     done
     rm -rf "$_tmp"
-    if [ "$_label" = fonts ] && command -v fc-cache >/dev/null 2>&1; then
-        fc-cache -f >/dev/null 2>&1 ||
-            warn "extras: fc-cache failed (fonts are installed; run fc-cache manually)"
-    fi
     info "extras: $_label installed"
+    if [ "$_label" = fonts ] && command -v fc-cache >/dev/null 2>&1; then
+        fc-cache -f >/dev/null 2>&1 || warn "extras: fc-cache failed"
+    fi
 }
 
 run_extras() {
-    install_extras_repo "https://github.com/Speyll/fonts.git" fonts_repo \
-        "$DEST_HOME/.local/share/fonts" fonts ||
-        warn "extras: fonts installation failed (non-fatal)"
-    install_extras_repo "https://github.com/Speyll/cursors.git" cursors_repo \
-        "$DEST_HOME/.local/share/icons" cursors ||
-        warn "extras: cursors installation failed (non-fatal)"
+    install_extras_repo "https://github.com/Speyll/fonts.git" \
+        "$DEST_HOME/.local/share/fonts" fonts || warn "extras: fonts failed"
+    install_extras_repo "https://github.com/Speyll/cursors.git" \
+        "$DEST_HOME/.local/share/icons" cursors || warn "extras: cursors failed"
 
-    # Verify the session cursor theme and at least one font actually landed.
-    # Skipped under --dry-run: nothing was installed, so warnings would lie.
-    if [ "$DRY_RUN" != 1 ]; then
-        cursor_name=$(sed -n 's/^CURSOR="\(.*\)"$/\1/p' "$DEST_HOME/.config/session.env" 2>/dev/null | head -n 1)
-        if [ -n "$cursor_name" ] && [ ! -d "$DEST_HOME/.local/share/icons/$cursor_name" ]; then
-            warn "extras: cursor theme $cursor_name not found under ~/.local/share/icons after install (check the Speyll/cursors layout)"
-        fi
-        if ! find "$DEST_HOME/.local/share/fonts" -maxdepth 2 \( -name '*.ttf' -o -name '*.otf' \) 2>/dev/null | grep -q .; then
-            warn "extras: no font files found under ~/.local/share/fonts after install"
-        fi
+    [ "$DRY_RUN" = 1 ] && return 0
+    cursor_name=$(sed -n 's/^CURSOR="\(.*\)"$/\1/p' "$DEST_HOME/.config/session.env" 2>/dev/null | head -n1)
+    if [ -n "$cursor_name" ] && [ ! -d "$DEST_HOME/.local/share/icons/$cursor_name" ]; then
+        warn "cursor theme $cursor_name not found after install"
+    fi
+    if ! find "$DEST_HOME/.local/share/fonts" -maxdepth 2 \( -name '*.ttf' -o -name '*.otf' \) 2>/dev/null | grep -q .; then
+        warn "no font files found after install"
     fi
 }
 
-# --- Check ------------------------------------------------------------------
-
-check_one() { # rel -> 0 ok, 1 differs
-    rel=$1
-    dst=$DEST_HOME/$rel
-    if [ ! -f "$dst" ]; then
-        info "MISSING  $rel"
-        return 1
-    fi
-    if is_template_file "$rel"; then
-        tmp=$(mktemp "${TMPDIR:-/tmp}/dotfiles.XXXXXX")
-        render_template "$rel" "$tmp"
-        if cmp -s "$tmp" "$dst"; then
-            rm -f "$tmp"
-            return 0
-        fi
-        rm -f "$tmp"
-        info "DIFFERS  $rel (templated)"
-        return 1
-    fi
-    cmp -s "$SRC_DIR/$rel" "$dst" || { info "DIFFERS  $rel"; return 1; }
-    if is_chmod_file "$rel" && [ ! -x "$dst" ]; then
-        info "NOT-EXEC $rel"
-        return 1
-    fi
-    return 0
-}
-
-# --- Check extras (Firefox profile + generated fragment coherence) ----------
+# --- Check extras -----------------------------------------------------------
 
 check_firefox() {
     src=$SRC_DIR/.config/mozilla/firefox/chrome/userChrome.css
@@ -539,60 +465,42 @@ check_firefox() {
 }
 
 check_fragment() {
-    # Regenerate the fragment into a scratch config home from the deployed
-    # session.env and compare with the deployed session.kdl. Runs the
-    # deployed speshell-settings --sync, which never writes to DEST_HOME here
-    # because XDG_CONFIG_HOME points at the scratch tree.
     settings=$DEST_HOME/.local/bin/speshell-settings
     deployed=$DEST_HOME/.config/niri/session.kdl
     [ -x "$settings" ] && [ -f "$deployed" ] || return 0
     [ -f "$DEST_HOME/.config/session.env" ] || return 0
-    if [ -z "$(grep -E '^[[:space:]]*include[[:space:]]+(optional=true[[:space:]]+)?"session\.kdl"' \
-            "$DEST_HOME/.config/niri/config.kdl" 2>/dev/null)" ]; then
-        return 0
-    fi
+    grep -qE '^[[:space:]]*include[[:space:]]+(optional=true[[:space:]]+)?"session\.kdl"' \
+        "$DEST_HOME/.config/niri/config.kdl" 2>/dev/null || return 0
 
     scratch=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-check.XXXXXX")
     mkdir -p "$scratch/.config/niri"
     cp "$DEST_HOME/.config/session.env" "$scratch/.config/session.env"
-    # Local overrides affect the generated fragment; mirror them too or the
-    # scratch generation disagrees with the deployed fragment (false positive).
     [ -f "$DEST_HOME/.config/session.local.env" ] &&
         cp "$DEST_HOME/.config/session.local.env" "$scratch/.config/session.local.env"
     printf 'include "session.kdl"\n' > "$scratch/.config/niri/config.kdl"
-    # NIRI_SOCKET must not leak in: --check changes nothing, and a live
-    # socket would make the scratch sync reload the running compositor.
+    # NIRI_SOCKET='' so --sync doesn't reload a running compositor in check mode.
     if HOME=$scratch XDG_CONFIG_HOME=$scratch/.config NIRI_SOCKET='' \
             "$settings" --sync >/dev/null 2>&1; then
         if ! cmp -s "$scratch/.config/niri/session.kdl" "$deployed"; then
-            info "DIFFERS  .config/niri/session.kdl (stale vs session.env; login regenerates it)"
+            info "DIFFERS  .config/niri/session.kdl (stale vs session.env)"
             failures=$((failures + 1))
         fi
     else
-        info "SKIP     session.kdl coherence check (generator failed in scratch tree)"
+        info "SKIP     session.kdl coherence check"
     fi
     rm -rf "$scratch"
 }
 
 # --- Main -------------------------------------------------------------------
 
-if [ "$DOCTOR" = 1 ] && [ "$DEPS" = 1 ]; then
-    warn "--doctor with --deps: doctor report first, then the deps offer"
+if [ "$DEPS" = 1 ]; then
     doctor || true
     install_deps
     exit 0
 fi
-
 if [ "$DOCTOR" = 1 ]; then
     doctor
     exit $?
-fi
-
-if [ "$DEPS" = 1 ]; then
-    # --deps is standalone: report + offer, then exit without deploying.
-    doctor || true
-    install_deps
-    exit 0
 fi
 
 list=$(mktemp "${TMPDIR:-/tmp}/dotfiles.XXXXXX")
@@ -601,56 +509,55 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-(
-    cd "$SRC_DIR"
-    find . -path ./.git -prune -o -type f -print
-) | sed 's|^\./||' | sort > "$list"
+(cd "$SRC_DIR" && find . -path ./.git -prune -o -type f -print) \
+    | sed 's|^\./||' | sort > "$list"
 
-failures=0
-deployed=0
-skipped=0
+failures=0; deployed=0; skipped=0
+SESSION_ENV=0
 while IFS= read -r rel; do
     [ -n "$rel" ] || continue
-    if is_root_excluded "$rel" || is_state_file "$rel" || is_junk_file "$rel"; then
+    if is_root_excluded "$rel" || is_state_file "$rel" || is_junk_file "$rel" \
+       || ! matches_filter "$rel"; then
         skipped=$((skipped + 1))
         continue
     fi
     if [ "$CHECK" = 1 ]; then
         check_one "$rel" || failures=$((failures + 1))
     else
-        if deploy_one "$rel"; then
-            deployed=$((deployed + 1))
-        else
-            failures=$((failures + 1))
-        fi
+        deploy_one "$rel" && deployed=$((deployed + 1)) || failures=$((failures + 1))
     fi
+    [ "$rel" = ".config/session.env" ] && SESSION_ENV=1
 done < "$list"
 
 if [ "$CHECK" = 1 ]; then
-    check_firefox
-    check_fragment
+    if [ -z "$FILTER" ] || [ "$FIREFOX" = 1 ]; then
+        check_firefox
+    fi
+    if [ -z "$FILTER" ] || [ "$SESSION_ENV" = 1 ]; then
+        check_fragment
+    fi
     if [ "$failures" = 0 ]; then
-        info "check: $DEST_HOME is in sync with $SRC_DIR ($skipped excluded files not checked)"
+        info "check: $DEST_HOME is in sync ($skipped excluded)"
         exit 0
     fi
-    info "check: $failures file(s) missing or differing (see above)"
+    info "check: $failures file(s) missing or differing"
     exit 1
 fi
 
-deploy_firefox
-sync_session_fragment
+if [ -z "$FILTER" ] || [ "$FIREFOX" = 1 ]; then
+    deploy_firefox
+fi
+if [ -z "$FILTER" ] || [ "$SESSION_ENV" = 1 ]; then
+    sync_session_fragment
+fi
 
 if [ "$DRY_RUN" = 1 ]; then
-    if [ "$EXTRAS" = 1 ]; then
-        run_extras
-    fi
-    info "dry-run: $deployed file(s) would be deployed, $skipped excluded; nothing changed"
+    [ "$EXTRAS" = 1 ] && run_extras
+    info "dry-run: $deployed would deploy, $skipped excluded; nothing changed"
 elif [ "$failures" -gt 0 ]; then
-    info "done: $deployed file(s) deployed, $failures failed into $DEST_HOME ($skipped excluded)"
+    info "done: $deployed deployed, $failures failed ($skipped excluded)"
     exit 1
 else
-    if [ "$EXTRAS" = 1 ]; then
-        run_extras
+    [ "$EXTRAS" = 1 ] && run_extras
+    info "done: $deployed deployed ($skipped excluded)"
     fi
-    info "done: $deployed file(s) deployed into $DEST_HOME ($skipped excluded)"
-fi
